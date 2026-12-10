@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from 'react';
 import { useStore } from '../store';
 import { useT } from '../i18n';
 import { analyzeThreat } from '../core/threat';
+import { canRunAI as checkCanRunAI, isInstructLocalModel } from '../core/llm/types';
 import type { ThreatFinding } from '../core/threat/types';
 import {
   buildDeterministicBriefing,
@@ -134,23 +135,30 @@ export default function ThreatPanel() {
   const [localBriefings, setLocalBriefings] = useState<Record<string, AttackVectorBriefing>>({});
   const [aiLoading, setAiLoading] = useState<Record<string, boolean>>({});
 
-  const canRunAI = (llmConfig?.provider === 'local' || appMode === 'online');
+  const canRunAI = Boolean(
+    llmConfig &&
+    (llmConfig.enabled ?? true) &&
+    checkCanRunAI(appMode, llmConfig) &&
+    (llmConfig.provider !== 'local' || isInstructLocalModel(llmConfig.model))
+  );
 
   const handleAnalyze = useCallback(
     async (withCapabilityReview: boolean) => {
-      if (!originalText || originalText.trim().length === 0) return;
+      if (!originalText) return;
       setIsAnalyzingThreat(true);
       try {
         const res = await analyzeThreat(originalText, {
           runCapabilityReview: withCapabilityReview && canRunAI,
           llmConfig,
+          injectionFindings: injectionResult?.findings,
+          decodedPayloads: injectionResult?.decodedPayloads,
         });
         setThreatResult(res);
       } finally {
         setIsAnalyzingThreat(false);
       }
     },
-    [originalText, llmConfig, canRunAI, setThreatResult, setIsAnalyzingThreat]
+    [originalText, llmConfig, canRunAI, injectionResult, setThreatResult, setIsAnalyzingThreat]
   );
 
   const toggleExpanded = (id: string) => setExpandedId(prev => (prev === id ? null : id));
@@ -195,7 +203,7 @@ export default function ThreatPanel() {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => handleAnalyze(false)}
-            disabled={isAnalyzingThreat || !originalText.trim()}
+            disabled={isAnalyzingThreat || !originalText}
             className="btn-primary"
           >
             {isAnalyzingThreat ? t('threat.analyzing') : t('threat.analyze')}
@@ -204,7 +212,7 @@ export default function ThreatPanel() {
           {canRunAI && (
             <button
               onClick={() => handleAnalyze(true)}
-              disabled={isAnalyzingThreat || !originalText.trim()}
+              disabled={isAnalyzingThreat || !originalText}
               title={t('threat.capabilityReviewNote')}
               className="btn-ghost"
             >

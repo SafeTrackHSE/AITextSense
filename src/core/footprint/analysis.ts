@@ -2,78 +2,7 @@ import type {
   FootprintAnalysis, PerplexityProfile, BurstinessResult,
   RepetitionResult, VocabularyResult, FoundPattern,
 } from './types';
-
-const LLM_FAVORED = new Set([
-  'furthermore', 'moreover', 'additionally', 'consequently', 'nevertheless',
-  'specifically', 'particularly', 'significantly', 'essentially', 'fundamentally',
-  'comprehensive', 'substantial', 'facilitate', 'utilize', 'implement',
-  'demonstrate', 'indicate', 'establish', 'determine', 'maintain',
-  'crucial', 'pivotal', 'noteworthy', 'aforementioned', 'nonetheless',
-  'notwithstanding', 'pertaining', 'encompasses', 'constitutes', 'exhibits',
-  'paramount', 'multifaceted', 'intricate', 'nuanced', 'compelling',
-  'underscores', 'underscored', 'leveraging', 'leveraged', 'landscape',
-  'delve', 'delving', 'realm', 'tapestry', 'fostering', 'navigating',
-  'aligning', 'streamlining', 'spearheading', 'bolstering', 'underpinning',
-  'overarching', 'holistic', 'synergy', 'paradigm', 'robust',
-  'meticulous', 'meticulously', 'seamlessly', 'invaluable',
-  'myriad', 'plethora', 'showcase', 'showcasing', 'harness',
-  'harnessing', 'elevate', 'cultivate', 'embark', 'unlock',
-  'testament', 'vibrant', 'essential', 'vital', 'foster',
-  'fostered', 'encompass', 'endeavor', 'facilitates', 'utilizing',
-  'utilizes', 'furthermore', 'notably', 'importantly', 'ultimately',
-  'vibrantly', 'transformative', 'unprecedented', 'cutting-edge', 'game-changing',
-  'dive', 'unpack', 'ecosystem', 'empower', 'empowering',
-]);
-
-const HEDGING_PATTERNS = [
-  "it's important to note",
-  "it is important to note",
-  "it should be noted",
-  "it is worth mentioning",
-  "it is worth noting",
-  "however, it is",
-  "in this context",
-  "in conclusion",
-  "to summarize",
-  "as mentioned earlier",
-  "as previously discussed",
-  "on the other hand",
-  "in other words",
-  "that being said",
-  "having said that",
-  "with that in mind",
-  "it goes without saying",
-  "needless to say",
-  "by and large",
-  "for the most part",
-  "to a large extent",
-  "in the grand scheme",
-];
-
-const TEMPLATE_PATTERNS = [
-  "there are several",
-  "there are many",
-  "there are various",
-  "one of the most",
-  "it is essential to",
-  "it is crucial to",
-  "in today's world",
-  "in the modern era",
-  "plays a crucial role",
-  "plays an important role",
-  "plays a vital role",
-  "serves as a",
-  "can be achieved by",
-  "it can be argued",
-  "this approach allows",
-  "this method provides",
-  "the key takeaway",
-  "key takeaways include",
-  "here are some",
-  "let's explore",
-  "let's delve into",
-  "let's take a look",
-];
+import { LLM_FAVORED, HEDGING_PATTERNS, TEMPLATE_PATTERNS } from './patterns';
 
 export function analyzeFootprint(text: string): FootprintAnalysis {
   const start = performance.now();
@@ -102,9 +31,8 @@ function analyzePerplexity(text: string): PerplexityProfile {
     return { mean: 0, stddev: 0, uniformity: 0, windowScores: [] };
   }
 
-  // v2: adaptive windowing — short texts were invisible to the v1 engine
-  // because of the rigid 50-word window. Scale the window to the text.
-  const windowSize = Math.max(12, Math.min(50, Math.floor(words.length / 3)));
+  // v2: adaptive windowing — ensure windowSize <= words.length so 10-11 word texts don't yield 0 windows
+  const windowSize = Math.min(words.length, Math.max(12, Math.min(50, Math.floor(words.length / 3))));
   const step = Math.max(6, Math.floor(windowSize / 2));
   const windowScores: number[] = [];
 
@@ -119,6 +47,10 @@ function analyzePerplexity(text: string): PerplexityProfile {
       logProb += -Math.log2(freq / totalWords);
     }
     windowScores.push(logProb / window.length);
+  }
+
+  if (windowScores.length === 0) {
+    return { mean: 0, stddev: 0, uniformity: 0, windowScores: [] };
   }
 
   const mean = windowScores.reduce((a, b) => a + b, 0) / windowScores.length;
@@ -181,7 +113,7 @@ function analyzeRepetition(text: string): RepetitionResult {
     return firstWord;
   });
   const startFreq = buildFreqMap(sentenceStarts);
-  const maxStartFreq = Math.max(...startFreq.values());
+  const maxStartFreq = startFreq.size > 0 ? Math.max(...startFreq.values()) : 0;
   const structuralUniformity = sentences.length > 0 ? maxStartFreq / sentences.length : 0;
 
   return {

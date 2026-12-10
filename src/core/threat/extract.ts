@@ -1,5 +1,6 @@
 import type { ThreatVector } from './types';
 import { MAX_CHARS } from '../input';
+import { extractHiddenMarkupSegments, stripInvisibleChars } from '../shared/textNormalization';
 
 export interface ExtractedSpan {
   text: string;
@@ -11,17 +12,15 @@ export interface ExtractedSpan {
 /** Caps total spans considered, bounding cost on an adversarially large or repetitive paste. */
 const MAX_SPANS = 500;
 
-const FENCED_BLOCK_RE = /```[\w-]*\n([\s\S]*?)```|~~~[\w-]*\n([\s\S]*?)~~~/g;
+const FENCED_BLOCK_RE = /```[^\r\n]*\r?\n([\s\S]*?)```|~~~[^\r\n]*\r?\n([\s\S]*?)~~~/g;
 const INLINE_CODE_RE = /`([^`\n]{4,})`/g;
 
 /**
- * Known command/binary names. Deliberately does NOT include bare punctuation
- * (`#`, `>`) as a signal on its own — those are common markdown heading/blockquote
- * characters and would false-positive constantly on ordinary prose. A bare line
- * only qualifies when it matches this list AND shell-syntax shape (see below).
+ * Known command/binary names. Requires BOTH a known command AND shell-syntax shape
+ * so ordinary markdown headings (`#`) or blockquotes (`>`) never false-positive.
  */
-const KNOWN_COMMANDS = /\b(curl|wget|bash|sh|zsh|powershell|pwsh|cmd(?:\.exe)?|certutil|rm|del|rmdir|format|iwr|iex|nc|ncat|netcat|python[23]?|perl|ruby|node|eval|child_process|os\.system|subprocess|Invoke-Expression|Invoke-WebRequest|reg\s+add|schtasks|crontab|chmod\s+\+x|mkfifo|base64\s+-d|certutil\s+-decode)\b/i;
-const SHELL_SYNTAX_RE = /(\|\s*\S|&&|;\s*\S|>{1,2}\s*\S|<{1,2}\s*\S|\$\(|--?\w[\w-]*(?:=|\s))/;
+const KNOWN_COMMANDS = /\b(curl|wget|bash|sh|zsh|powershell|pwsh|cmd(?:\.exe)?|certutil(?:\.exe)?|mshta(?:\.exe)?|bitsadmin|rm|del|rd|rmdir|format|shred|sdelete|iwr|irm|iex|nc|ncat|netcat|socat|python[23]?|perl|ruby|node|eval|child_process|os\.system|subprocess|Invoke-Expression|Invoke-WebRequest|Invoke-RestMethod|reg\s+(?:add|save)|schtasks|sc(?:\.exe)?|crontab|chmod|mkfifo|base64|ufw|iptables|netsh|Set-MpPreference)\b/i;
+const SHELL_SYNTAX_RE = /(\|\s*\S|&&|;\s*\S|>{1,2}\s*\S|<{1,2}\s*\S|\$\(|--?\w[\w-]*(?:=|\s)|\/\w\b)/;
 
 function extractFencedBlocks(text: string): ExtractedSpan[] {
   const spans: ExtractedSpan[] = [];
@@ -30,7 +29,8 @@ function extractFencedBlocks(text: string): ExtractedSpan[] {
   while ((m = re.exec(text)) !== null) {
     const inner = m[1] ?? m[2] ?? '';
     if (!inner.trim()) continue;
-    const innerStart = m.index + m[0].indexOf(inner);
+    const nlOffset = m[0].indexOf('\n');
+    const innerStart = nlOffset >= 0 ? m.index + nlOffset + 1 : m.index + m[0].indexOf(inner);
     spans.push({ text: inner, start: innerStart, end: innerStart + inner.length, vector: 'fenced-code-block' });
   }
   return spans;
@@ -54,36 +54,67 @@ function extractBareCommandLines(text: string): ExtractedSpan[] {
   let offset = 0;
   for (const line of lines) {
     const trimmed = line.trim();
-    // Require BOTH a known command/binary name AND shell-syntax shape — punctuation
-    // alone (markdown headings `#`, blockquotes `>`) never qualifies on its own.
-    if (trimmed.length >= 4 && KNOWN_COMMANDS.test(trimmed) && SHELL_SYNTAX_RE.test(trimmed)) {
-      const relStart = line.indexOf(trimmed);
-      const start = offset + relStart;
-      spans.push({ text: trimmed, start, end: start + trimmed.length, vector: 'bare-command-line' });
+    if (trimmed.length >= 4) {
+      const normalized = stripInvisibleChars(trimmed).replace(/`([a-zA-Z])/g, '$1');
+      if (KNOWN_COMMANDS.test(normalized) && SHELL_SYNTAX_RE.test(normalized)) {
+        const relStart = line.indexOf(trimmed);
+        const start = offset + relStart;
+        spans.push({ text: trimmed, start, end: start + trimmed.length, vector: 'bare-command-line' });
+      }
     }
-    offset += line.length + 1; // +1 for the split '\n'
+    offset += line.length + 1;
   }
   return spans;
 }
 
-/** Long alnum/symbol runs — candidate encoded blobs for decode.ts to try. Validity is decode.ts's job, not extraction's. */
-const CANDIDATE_BLOB_RE = /[A-Za-z0-9+/_=%-]{20,}/g;
+/** Long alnum/symbol runs — candidate encoded blobs for decode.ts to try. */
+const CANDIDATE_BLOB_RE = /[A-Za-z0-9+/_=%-]{16,}/g;
+
+const OBFUSCATED_EXPR_PATTERNS: RegExp[] = [
+  /(?:String\.(?:fromCharCode|fromCodePoint)|\[char\])\s*\([^)\n]{3,}\)/gi,
+  /(?:\[char\]\s*(?:0x[0-9a-fA-F]+|\d+)(?:\s*\+\s*\[char\]\s*(?:0x[0-9a-fA-F]+|\d+)){2,})/gi,
+  /(?:chr\s*\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*\)(?:\s*\+\s*chr\s*\(\s*(?:0x[0-9a-fA-F]+|\d+)\s*\)){2,})/gi,
+  /(?:bytes\s*\(\s*\[\s*(?:0x[0-9a-fA-F]+|\d+)(?:\s*,\s*(?:0x[0-9a-fA-F]+|\d+)){2,}\s*\]\s*\))/gi,
+  /(?:\\x[0-9a-fA-F]{2}){3,}/g,
+  /(?:\\u[0-9a-fA-F]{4}){3,}/g,
+  /(?:&#(?:\d{2,5}|x[0-9a-fA-F]{2,5});\s*){3,}/g,
+  /(?:['"][^'"\n]{1,40}['"]\s*\+\s*){2,}['"][^'"\n]{1,40}['"]/g,
+];
 
 function extractCandidateBlobs(text: string): ExtractedSpan[] {
   const spans: ExtractedSpan[] = [];
+  const seen = new Set<string>();
+
+  const pushSpan = (t: string, start: number, end: number, vector: ThreatVector) => {
+    const key = `${vector}:${start}-${end}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    spans.push({ text: t, start, end, vector });
+  };
+
   const re = new RegExp(CANDIDATE_BLOB_RE.source, 'g');
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
-    spans.push({ text: m[0], start: m.index, end: m.index + m[0].length, vector: 'encoded-blob' });
+    pushSpan(m[0], m.index, m.index + m[0].length, 'encoded-blob');
   }
+
+  for (const pat of OBFUSCATED_EXPR_PATTERNS) {
+    const exprRe = new RegExp(pat.source, pat.flags);
+    while ((m = exprRe.exec(text)) !== null) {
+      pushSpan(m[0], m.index, m.index + m[0].length, 'encoded-blob');
+    }
+  }
+
+  for (const seg of extractHiddenMarkupSegments(text)) {
+    pushSpan(seg.innerText, seg.start, seg.end, 'hidden-channel');
+  }
+
   return spans;
 }
 
 /**
- * Pulls every candidate code/command/encoded-blob span out of raw text,
- * regardless of surrounding prose, with source offsets preserved for
- * highlighting. Runs unconditionally — no precondition on anything else
- * having been found first.
+ * Pulls every candidate code/command/encoded-blob/hidden-markup span out of raw text
+ * with source offsets preserved. Runs unconditionally.
  */
 export function extractCandidateSpans(text: string): ExtractedSpan[] {
   const bounded = text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text;

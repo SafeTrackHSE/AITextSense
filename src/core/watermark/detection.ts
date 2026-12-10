@@ -141,7 +141,7 @@ export function sweepDetection(text: string): WatermarkSweepResult {
   results.sort((a, b) => b.zScore - a.zScore);
   const best = results[0];
 
-  const bonferroniZ = (BONFERRONI_ALPHA * 216).toExponential(2);
+  const bonferroniZ = BONFERRONI_ALPHA.toExponential(2);
   const summary = best.isSignificant
     ? `Watermark signal detected (z=${best.zScore.toFixed(2)}, p=${best.pValue.toExponential(2)}, Bonferroni-corrected) with gamma=${best.gamma}, window=${best.windowSize}, key=${best.hashKey}`
     : `No significant watermark signal (best z=${best.zScore.toFixed(2)}, α=${bonferroniZ} after Bonferroni correction)`;

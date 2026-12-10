@@ -30,7 +30,7 @@ function installHook(): void {
     // Kill auto-loading remote resources (the markdown-image exfil beacon).
     for (const attr of ['src', 'srcset', 'background', 'poster']) {
       const val = el.getAttribute?.(attr);
-      if (val && /^\s*https?:/i.test(val)) el.removeAttribute(attr);
+      if (val && /^\s*(?:https?:)?\/\//i.test(val)) el.removeAttribute(attr);
     }
     // Any surviving link must open externally and safely, never auto-navigate the app.
     if (el.tagName === 'A' && el.hasAttribute('href')) {

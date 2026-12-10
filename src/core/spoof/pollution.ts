@@ -75,17 +75,17 @@ export function forgeWatermark(
       const tok = texts[i];
       const lower = tok.toLowerCase();
       if (lower.length < 4) continue;
-      if (isGreenList(computeTokenHash(lower, [texts[i - 1]], cfg.hashKey, 1), cfg.gamma)) continue;
+      if (isGreenList(computeTokenHash(tok, [texts[i - 1]], cfg.hashKey, 1), cfg.gamma)) continue;
 
       const alts = getSynonymAlternatives(lower);
       if (alts.length === 0) continue;
 
       for (const alt of alts.slice(0, 4)) {
-        if (isGreenList(computeTokenHash(alt.text.toLowerCase(), [texts[i - 1]], cfg.hashKey, 1), cfg.gamma)) {
-          let replacement = alt.text;
-          if (/^[A-Z]/.test(tok)) {
-            replacement = replacement.charAt(0).toUpperCase() + replacement.slice(1);
-          }
+        let replacement = alt.text;
+        if (/^[A-Z]/.test(tok)) {
+          replacement = replacement.charAt(0).toUpperCase() + replacement.slice(1);
+        }
+        if (isGreenList(computeTokenHash(replacement, [texts[i - 1]], cfg.hashKey, 1), cfg.gamma)) {
           plan.push({
             index: i,
             offset: rawTokens[i].offset,

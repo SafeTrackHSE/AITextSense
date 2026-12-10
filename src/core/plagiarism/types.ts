@@ -1,6 +1,6 @@
 /**
  * Plagiarism & Originality Suite Type Definitions
- * AI TextSense v3.0.0 — 4-Mode Plagiarism & Originality Engine
+ * AI TextSense v3.1.0 — 4-Mode Plagiarism & Originality Engine
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 

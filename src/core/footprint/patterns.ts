@@ -84,8 +84,11 @@ export const TEMPLATE_PATTERNS: string[] = [
 
 export const TEMPLATE_REWRITES: Record<string, string> = {
   'plays a crucial role in': 'drives',
+  'plays a crucial role': 'is central',
   'plays an important role in': 'shapes',
+  'plays an important role': 'matters',
   'plays a vital role in': 'is central to',
+  'plays a vital role': 'is central',
   'serves as a': 'acts as a',
   "let's delve into": 'examining',
   "let's explore": 'on',
@@ -96,6 +99,7 @@ export const TEMPLATE_REWRITES: Record<string, string> = {
   'it is essential to': '',
   'it is crucial to': '',
   'it can be argued that': '',
+  'it can be argued': '',
   'this approach allows': 'this allows',
   'this method provides': 'this provides',
   'the key takeaway': 'the conclusion',

@@ -243,7 +243,7 @@ export function removeHedging(
         ? firstCharAfter.toUpperCase() + after.slice(1)
         : after;
 
-      const needsCapitalize = idx === 0 || result[idx - 1] === '.' || result[idx - 1] === '!' || result[idx - 1] === '?';
+      const needsCapitalize = idx === 0 || /[.!?\n]\s*$/.test(before);
 
       const repl = needsCapitalize ? capitalizedAfter : after;
       result = before + repl;
@@ -291,9 +291,11 @@ export function removeTemplates(
         let removeEnd = idx + original.length;
         if (result[removeEnd] === ',') removeEnd++;
         if (result[removeEnd] === ' ') removeEnd++;
+        const before = result.slice(0, idx);
         const after = result.slice(removeEnd);
-        const capitalized = after.charAt(0).toUpperCase() + after.slice(1);
-        result = result.slice(0, idx) + capitalized;
+        const atSentenceStart = idx === 0 || /[.!?\n]\s*$/.test(before);
+        const tail = atSentenceStart && after ? after.charAt(0).toUpperCase() + after.slice(1) : after;
+        result = before + tail;
         searchFrom = idx;
       } else {
         result = result.slice(0, idx) + rewrite + result.slice(idx + original.length);
@@ -434,10 +436,12 @@ export function scrubAllAIFingerprints(
   current = removeTemplates(current, beforeAnalysis.repetition.templatePhrases, intensity, transforms);
   current = varySentenceStructure(current, intensity, transforms);
 
-  // Optional: Watermark suppression
+  // Optional: Watermark suppression (omit homoglyph strategy so protected-span placeholders stay intact)
   if (neutralizeWm) {
     try {
-      const neut = neutralize(current);
+      const neut = neutralize(current, {
+        strategies: new Set(['synonym', 'reorder', 'whitespace']),
+      });
       if (neut.neutralized && neut.neutralized !== current) {
         current = neut.neutralized;
       }

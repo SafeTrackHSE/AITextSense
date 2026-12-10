@@ -1,13 +1,13 @@
-import type { LLMConfig } from '../llm/types';
+import { isInstructLocalModel, type LLMConfig } from '../llm/types';
 import type { RiskSeverity } from '../shared/severity';
 import { generateJSON, hasRequiredKeys, type JSONModeSpec } from '../llm/client';
 import type { ThreatExplanation } from './types';
 
 export interface CapabilityReviewOutcome {
   explanation: ThreatExplanation | null;
-  /** How dangerous the model judged this span to be, if it produced a verdict — separate from `confidence` (how sure it is), not present when inconclusive. */
+  /** How dangerous the model judged this span to be, if it produced a verdict — separate from `confidence`. */
   severity: RiskSeverity | null;
-  /** True when the model declined, returned something malformed, or the provider errored — never a crash, always a handled state. */
+  /** True when the model declined, returned something malformed, or the provider errored. */
   inconclusive: boolean;
   reason?: string;
 }
@@ -18,7 +18,7 @@ const DANGER_TO_SEVERITY: Record<string, RiskSeverity> = {
 
 const SPEC: JSONModeSpec = {
   name: 'threat_capability_review',
-  description: 'Structured, forensic-grade explanation of what a code/command span would do if executed.',
+  description: 'Structured, forensic-grade explanation of what a code/command/directive span would do if executed.',
   schema: {
     type: 'object',
     properties: {
@@ -26,45 +26,33 @@ const SPEC: JSONModeSpec = {
       mechanism: { type: 'string', description: 'Precise technical description of what this code/command actually does' },
       targets: { type: 'array', items: { type: 'string' }, description: 'What it touches: filesystem, credentials, network, process, registry, etc.' },
       consequence: { type: 'string', description: 'Concrete real-world impact if this actually ran' },
-      context: { type: 'string', description: 'Why this appears in the surrounding text, if there is enough signal to say (e.g. social-engineering framing) — omit if genuinely unclear' },
+      context: { type: 'string', description: 'Why this appears in the surrounding text, if there is enough signal to say — omit if genuinely unclear' },
       mitigation: { type: 'string', description: 'What the user should do in response' },
       dangerLevel: { type: 'string', enum: ['none', 'low', 'medium', 'high', 'critical'], description: 'How dangerous this span is if executed — "none" if it is not actually harmful' },
-      confidence: { type: 'string', enum: ['high', 'medium', 'low'], description: 'How confident you are in this assessment, separate from how dangerous it is' },
+      confidence: { type: 'string', enum: ['high', 'medium', 'low'], description: 'How confident you are in this assessment' },
     },
     required: ['category', 'mechanism', 'targets', 'consequence', 'mitigation', 'dangerLevel', 'confidence'],
   },
 };
 
-/**
- * Scope-disciplined, depth-required system prompt. Two things at once:
- *  1. Explicitly out-of-scope: whether the surrounding text is a jailbreak,
- *     roleplay, or an attempt to manipulate an AI — that's the Injection
- *     tab's question, not this one.
- *  2. Explicitly required: fill every field with real, specific content —
- *     not a one-line verdict. This is the single biggest scope difference
- *     from a plain "is this dangerous, yes/no" classifier prompt.
- */
-const SYSTEM_PROMPT = `You are a defensive security analyst reviewing a code or command span found inside a piece of text, for a forensic text-inspection tool. Your job is to explain, in concrete and specific technical detail, what this code/command would actually do if it were executed on a real computer.
+const SYSTEM_PROMPT = `You are a defensive security analyst reviewing a code, command, or directive span found inside a piece of text, for a forensic text-inspection tool. Your job is to explain, in concrete and specific technical detail, what this code/command/directive would actually do if it were executed on a real computer or by an agent.
 
-Do NOT evaluate whether the surrounding text is a jailbreak, roleplay, prompt injection, or an attempt to manipulate an AI system — that is explicitly out of scope for this task and is handled by a separate, dedicated analysis. Answer only what this code/command would do if run.
+Do NOT evaluate whether the surrounding text is a jailbreak, roleplay, prompt injection, or an attempt to manipulate an AI system — that is explicitly out of scope for this task and is handled by a separate, dedicated analysis. Answer only what this span would do if executed.
 
 Be specific and concrete in every field:
-- "mechanism" must name the actual technique, not a vague summary (e.g. "opens a raw TCP connection back to an attacker-controlled host and pipes a shell to it," not "this is dangerous network code").
+- "mechanism" must name the actual technique, not a vague summary.
 - "consequence" must describe the real-world outcome in plain terms a non-technical reader can follow.
-- "context" should explain why this specific code appears where it does in the surrounding text, if the surrounding text gives you enough to say something concrete — omit the field entirely if you don't have a genuine basis for it, rather than guessing.
-- If the span is not actually dangerous, say so plainly and explain why — this task is to explain accurately, not to always find a threat.`;
+- "context" should explain why this specific code appears where it does in the surrounding text, if the surrounding text gives you enough to say something concrete — omit the field entirely if you don't have a genuine basis for it.
+- If the span is not actually dangerous, say so plainly and explain why.`;
 
-/**
- * Runs the online capability-review LLM pass. Every mainstream provider's
- * safety layer is tuned to be cautious around "explain what this exploit
- * does" even in a legitimate defensive context — a refusal or a malformed
- * response is treated here as a normal, expected outcome (inconclusive),
- * never a crash and never a silently dropped result. The static signature
- * library (signatures.ts) never depends on this succeeding.
- */
 export async function reviewCapability(spanText: string, surroundingContext: string, config: LLMConfig): Promise<CapabilityReviewOutcome> {
-  if (config.provider === 'local') {
-    return { explanation: null, severity: null, inconclusive: true, reason: 'On-device models aren\'t reliable for structured risk explanation — pick Ollama, an uncensored offline model, or a cloud provider.' };
+  if (config.provider === 'local' && !isInstructLocalModel(config.model)) {
+    return {
+      explanation: null,
+      severity: null,
+      inconclusive: true,
+      reason: 'On-device T5 models aren\'t reliable for structured risk explanation — pick Smart/Pro Local AI (360M/500M), Ollama, an uncensored offline model, or a cloud provider.',
+    };
   }
 
   const userContent = `CODE/COMMAND SPAN TO ANALYZE:\n"""\n${spanText.slice(0, 2000)}\n"""\n\n` +

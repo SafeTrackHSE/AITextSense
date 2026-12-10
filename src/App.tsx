@@ -216,8 +216,9 @@ export default function App() {
         return count > 0 ? count : null;
       }
       case 'injection': {
-        if (!injectionResult || injectionResult.findings.length === 0) return null;
-        return injectionResult.findings.length;
+        if (!injectionResult) return null;
+        const count = injectionResult.findings.length + injectionResult.decodedPayloads.length;
+        return count > 0 ? count : null;
       }
       case 'threat': {
         if (!threatResult || threatResult.findings.length === 0) return null;

@@ -6,7 +6,7 @@ import {
 
 
 const CONSERVATIVE_REMOVE_POINTS = new Set([
-  0x200b, 0x2060, 0x180e, 0xfeff,
+  0x200b, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x180e, 0xfeff, 0x034f,
   0x00ad,
   0x202a, 0x202b, 0x202c, 0x202d, 0x202e,
   0x2028, 0x2029,
@@ -156,6 +156,9 @@ function shouldRemove(
   }
 
   if (opts.mode === 'custom' && opts.customClasses) {
+    if (opts.customClasses.has('whitespace-anomaly') && AGGRESSIVE_REMOVE_WHITESPACE.has(cp)) {
+      return 'space';
+    }
     const classDef = CHAR_CLASS_MAP.get(cp);
     if (classDef && opts.customClasses.has(classDef.charClass)) {
       if (classDef.safeToRemove) return 'remove';
@@ -164,9 +167,6 @@ function shouldRemove(
     if (opts.customClasses.has('tag-char') && isTagChar(cp)) return 'remove';
     if (opts.customClasses.has('homoglyph') && CONFUSABLES.has(cp) && opts.homoglyphNormalize) {
       return 'normalize';
-    }
-    if (opts.customClasses.has('whitespace-anomaly') && AGGRESSIVE_REMOVE_WHITESPACE.has(cp)) {
-      return 'space';
     }
     return 'keep';
   }

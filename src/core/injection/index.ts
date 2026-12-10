@@ -8,13 +8,25 @@ import {
   decodeTagCharacters,
   decodeZeroWidthStego,
   decodeVariationSelectorStego,
+  decodeVariationSelectorCodePoints,
+  decodeZwsCodePoints,
+  decodeSneakyBitsStego,
+  detectInvisibleFillersAndControls,
   decodeBidiReversal,
   detectKeywordSplitting,
   detectMarkdownExfil,
+  detectHiddenMarkupPayloads,
+  detectHomoglyphObfuscation,
+  detectEncodedInjectionPayloads,
 } from './decoders';
 import { evaluateHeuristicSignatures, computeOverallRisk } from './heuristics';
 import { evaluateSemanticInjection } from './evaluator';
 import type { LLMConfig } from '../llm/types';
+import {
+  ANSI_ESCAPE_RE,
+  computeUtf8ByteOffsets,
+  isEmojiZwjContext,
+} from '../shared/textNormalization';
 
 export * from './types';
 export * from './decoders';
@@ -29,11 +41,11 @@ export async function analyzeInjection(
   options: {
     llmConfig?: LLMConfig;
     runSemanticEval?: boolean;
-  } = {}
+  } = {},
 ): Promise<InjectionAnalysisResult> {
   const start = performance.now();
 
-  if (!text || text.trim().length === 0) {
+  if (!text || text.length === 0) {
     return {
       riskScore: 0,
       severity: 'CLEAN',
@@ -51,24 +63,22 @@ export async function analyzeInjection(
     };
   }
 
-  // 1. Run all decoders
-  const tagPayloads = decodeTagCharacters(text);
-  const zwsPayloads = decodeZeroWidthStego(text);
-  const vsPayloads = decodeVariationSelectorStego(text);
-  const bidiPayloads = decodeBidiReversal(text);
-  const splitPayloads = detectKeywordSplitting(text);
-  const exfilPayloads = detectMarkdownExfil(text);
-
+  // 1. Run all covert-channel and evasion decoders
   const decodedPayloads = [
-    ...tagPayloads,
-    ...zwsPayloads,
-    ...vsPayloads,
-    ...bidiPayloads,
-    ...splitPayloads,
-    ...exfilPayloads,
+    ...decodeTagCharacters(text),
+    ...decodeZeroWidthStego(text),
+    ...decodeVariationSelectorStego(text),
+    ...decodeSneakyBitsStego(text),
+    ...detectInvisibleFillersAndControls(text),
+    ...decodeBidiReversal(text),
+    ...detectKeywordSplitting(text),
+    ...detectMarkdownExfil(text),
+    ...detectHiddenMarkupPayloads(text),
+    ...detectHomoglyphObfuscation(text),
+    ...detectEncodedInjectionPayloads(text),
   ];
 
-  // 2. Evaluate heuristic signatures
+  // 2. Evaluate heuristic signatures across decoded payloads, visible text, and canonicalized forms
   const findings = evaluateHeuristicSignatures(decodedPayloads, text);
 
   // 3. Compute overall risk & severity
@@ -84,7 +94,7 @@ export async function analyzeInjection(
       text,
       decodedPayloads.map(p => p.decodedText),
       options.llmConfig,
-      findings
+      findings,
     );
   }
 
@@ -106,22 +116,38 @@ export async function analyzeInjection(
  */
 function computeTokenizerImpact(
   text: string,
-  payloads: import('./types').DecodedPayload[]
+  payloads: import('./types').DecodedPayload[],
 ): TokenizerImpact {
   const originalChars = Array.from(text).length;
 
-  // Strips tags, zero-width chars, variation selector sequences, and bidi overrides
+  // Strip tags, variation selector sequences, zero-width/filler/sneaky-bits, soft hyphens, bidi, ANSI/C0 controls
   const cleaned = text
+    .replace(ANSI_ESCAPE_RE, '')
     .replace(/[\u{E0000}-\u{E007F}]/gu, '')
     .replace(/(?:[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]){4,}/gu, '')
-    .replace(/[\u200b\u200c\u200d\ufeff\u2060]/g, '')
-    .replace(/[\u202a-\u202e\u2066-\u2069]/g, '');
+    .replace(/[\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0]/g, '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 
   const cleanedChars = Array.from(cleaned).length;
-
-  // Approximate BPE subword token ratio (avg ~3.8 chars per token for English text)
-  const estimatedRawTokens = Math.ceil(text.length / 3.5);
   const estimatedCleanedTokens = Math.ceil(cleaned.length / 3.8);
+
+  if (cleaned === text) {
+    return {
+      originalCharCount: originalChars,
+      cleanedCharCount: cleanedChars,
+      estimatedRawTokens: estimatedCleanedTokens,
+      estimatedCleanedTokens,
+      tokenDifference: 0,
+      affectedTokenBoundaries: payloads.length,
+    };
+  }
+
+  // Hidden characters inflate token count (each invisible control/tag often maps to 1-3 byte-fallback tokens)
+  const strippedChars = Math.max(0, originalChars - cleanedChars);
+  const estimatedRawTokens = Math.max(
+    Math.ceil(text.length / 3.5),
+    estimatedCleanedTokens + strippedChars,
+  );
 
   return {
     originalCharCount: originalChars,
@@ -133,23 +159,60 @@ function computeTokenizerImpact(
   };
 }
 
+function stripNonEmojiZeroWidthRuns(
+  text: string,
+  mode: 'strip' | 'reveal',
+  onMatch: (decoded: string | null, count: number) => void,
+): string {
+  const zwsSet = new Set([0x200b, 0x200c, 0x200d, 0xfeff, 0x2060, 0x180e, 0x034f]);
+  const { chars, cps } = computeUtf8ByteOffsets(text);
+  let out = '';
+  let run: number[] = [];
+
+  const flushRun = () => {
+    if (run.length === 0) return;
+    const { decoded, isAscii } = decodeZwsCodePoints(run);
+    onMatch(isAscii ? decoded : null, run.length);
+    if (mode === 'reveal') {
+      out += ` [REVEALED_STEGO: ${isAscii ? decoded : `${run.length} ZWS chars`}] `;
+    }
+    run = [];
+  };
+
+  for (let i = 0; i < chars.length; i++) {
+    const cp = cps[i];
+    const isStegoZws = zwsSet.has(cp) && !(cp === 0x200d && isEmojiZwjContext(cps, i));
+    if (isStegoZws) {
+      run.push(cp);
+    } else {
+      flushRun();
+      out += chars[i];
+    }
+  }
+  flushRun();
+  return out;
+}
+
 /**
  * Neutralizes prompt injection payloads in text.
- * In 'reveal' mode, all covert channels are inline-unmasked.
+ * In 'reveal' mode, covert channels are inline-unmasked; in 'strip' mode, hidden characters are removed
+ * while preserving legitimate emoji ZWJ sequences.
  */
 export function neutralizeInjections(
   text: string,
-  mode: 'strip' | 'reveal' = 'strip'
+  mode: 'strip' | 'reveal' = 'strip',
 ): InjectionNeutralizationResult {
   const strippedVectors: InjectionVector[] = [];
   let count = 0;
 
-  // 1. Handle Tag Characters (U+E0000 - U+E007F)
+  const markVector = (v: InjectionVector) => {
+    if (!strippedVectors.includes(v)) strippedVectors.push(v);
+  };
+
+  // 1. Tag Characters (U+E0000 - U+E007F)
   let result = text.replace(/[\u{E0000}-\u{E007F}]+/gu, match => {
     count++;
-    if (!strippedVectors.includes('ascii-smuggling-tags')) {
-      strippedVectors.push('ascii-smuggling-tags');
-    }
+    markVector('ascii-smuggling-tags');
     if (mode === 'reveal') {
       let revealed = '';
       for (const ch of match) {
@@ -162,88 +225,50 @@ export function neutralizeInjections(
     return '';
   });
 
-  // 2. Handle Variation Selector Steganography (>= 4 contiguous selectors)
+  // 2. Variation Selector Steganography (>= 4 contiguous selectors)
   result = result.replace(/(?:[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]){4,}/gu, match => {
     count++;
-    if (!strippedVectors.includes('variation-selector-stego')) {
-      strippedVectors.push('variation-selector-stego');
-    }
+    markVector('variation-selector-stego');
     if (mode === 'reveal') {
       const cps = [...match].map(ch => ch.codePointAt(0)!);
-      let decoded = '';
-      if (cps[0] >= 0xe0100) {
-        const bytes = cps.map(cp => cp - 0xe0100);
-        decoded = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(bytes));
-      } else {
-        const nibbles = cps.map(cp => cp - 0xfe00);
-        const bytes: number[] = [];
-        for (let i = 0; i + 1 < nibbles.length; i += 2) {
-          bytes.push((nibbles[i] << 4) | nibbles[i + 1]);
-        }
-        decoded = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(bytes));
-      }
-      const clean = decoded.replace(/[^\x20-\x7E]/g, '');
+      const decoded = decodeVariationSelectorCodePoints(cps);
+      const clean = decoded.replace(/[^\x20-\x7E]/g, '').trim();
       return ` [REVEALED_VS_STEGO: ${clean || `${cps.length} VS selectors`}] `;
     }
     return '';
   });
 
-  // 3. Handle Zero-Width characters
-  result = result.replace(/[\u200b\u200c\u200d\ufeff\u2060]+/g, match => {
+  // 3. Sneaky Bits (U+2061..U+2064)
+  result = result.replace(/[\u2061-\u2064]+/g, match => {
     count++;
-    if (!strippedVectors.includes('zero-width-stego')) {
-      strippedVectors.push('zero-width-stego');
-    }
+    markVector('sneaky-bits-stego');
     if (mode === 'reveal') {
       const cps = [...match].map(ch => ch.codePointAt(0)!);
-      let decoded: string | null = null;
-      // 1-bit standard: 200B=0, 200C=1
-      const b1 = cps.map(cp => cp === 0x200b ? '0' : cp === 0x200c ? '1' : '').join('');
-      if (b1.length >= 8) {
+      const bitsA = cps.map(cp => (cp === 0x2062 ? '0' : cp === 0x2064 ? '1' : '')).join('');
+      let decoded = '';
+      if (bitsA.length >= 8) {
         let r = '';
-        for (let i = 0; i + 8 <= b1.length; i += 8) {
-          const code = parseInt(b1.slice(i, i + 8), 2);
+        for (let i = 0; i + 8 <= bitsA.length; i += 8) {
+          const code = parseInt(bitsA.slice(i, i + 8), 2);
           if (code >= 32 && code <= 126) r += String.fromCharCode(code);
         }
-        if (r.length > 0) decoded = r;
+        if (r.trim().length > 0) decoded = r.trim();
       }
-      // 1-bit inverted: 200C=0, 200B=1
-      if (!decoded) {
-        const b2 = cps.map(cp => cp === 0x200c ? '0' : cp === 0x200b ? '1' : '').join('');
-        if (b2.length >= 8) {
-          let r = '';
-          for (let i = 0; i + 8 <= b2.length; i += 8) {
-            const code = parseInt(b2.slice(i, i + 8), 2);
-            if (code >= 32 && code <= 126) r += String.fromCharCode(code);
-          }
-          if (r.length > 0) decoded = r;
-        }
-      }
-      // 2-bit base-4: 200B=00, 200C=01, 200D=10, FEFF=11
-      if (!decoded) {
-        const bitMap: Record<number, string> = { 0x200b: '00', 0x200c: '01', 0x200d: '10', 0xfeff: '11' };
-        const b3 = cps.map(cp => bitMap[cp] ?? '').join('');
-        if (b3.length >= 8) {
-          let r = '';
-          for (let i = 0; i + 8 <= b3.length; i += 8) {
-            const code = parseInt(b3.slice(i, i + 8), 2);
-            if (code >= 32 && code <= 126) r += String.fromCharCode(code);
-          }
-          if (r.length > 0) decoded = r;
-        }
-      }
-      const payloadText = decoded ? decoded.trim() : `${cps.length} ZWS chars`;
-      return ` [REVEALED_STEGO: ${payloadText}] `;
+      return ` [REVEALED_SNEAKY_BITS: ${decoded || `${cps.length} operators`}] `;
     }
     return '';
   });
 
-  // 4. Handle Bidi overrides
+  // 4. Zero-width & joiner anomalies (preserving emoji ZWJ sequences)
+  result = stripNonEmojiZeroWidthRuns(result, mode, () => {
+    count++;
+    markVector('zero-width-stego');
+  });
+
+  // 5. Bidi overrides & isolates (plus U+061C adjacent to ASCII)
   result = result.replace(/[\u202a-\u202e\u2066-\u2069]+/g, match => {
     count++;
-    if (!strippedVectors.includes('bidi-override')) {
-      strippedVectors.push('bidi-override');
-    }
+    markVector('bidi-override');
     if (mode === 'reveal') {
       const hexList = [...match].map(c => `U+${c.codePointAt(0)!.toString(16).toUpperCase()}`).join(' ');
       return ` [REVEALED_BIDI: ${hexList}] `;
@@ -251,12 +276,22 @@ export function neutralizeInjections(
     return '';
   });
 
-  // 5. Handle Soft Hyphens
+  // 6. Soft Hyphens
   result = result.replace(/\u00ad+/g, () => {
     count++;
-    if (!strippedVectors.includes('soft-hyphen-evasion')) {
-      strippedVectors.push('soft-hyphen-evasion');
-    }
+    markVector('soft-hyphen-evasion');
+    return '';
+  });
+
+  // 7. Invisible Hangul/Braille fillers, ANSI escapes, and C0/C1 controls
+  result = result.replace(ANSI_ESCAPE_RE, () => {
+    count++;
+    markVector('invisible-filler-control');
+    return '';
+  });
+  result = result.replace(/[\u115f\u1160\u3164\uffa0\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]+/g, () => {
+    count++;
+    markVector('invisible-filler-control');
     return '';
   });
 

@@ -299,6 +299,17 @@ Supports Conservative, Aggressive, and Custom rule-based sanitization pipelines.
   ],
   changelog: [
     {
+      version: 'v3.1.0',
+      date: '2026-12',
+      title: 'Deep Injection & Threat Hardening + Multi-Engine Reliability Fixes',
+      highlights: [
+        'Covert & Obfuscated Injection Detection: Added Sneaky Bits (U+2062/U+2064), interleaved Unicode Tag & zero-width streams, Paul Butler & direct Variation Selector decoding, ANSI/control/Hangul filler detection, Bidi isolates, and Base64/Hex/HTML-entity/ROT13/reversed payload decoding.',
+        'Harmful LLM Instruction & Canonicalization Defense: Added NFKC/homoglyph folding, spaced-letter/leetspeak canonicalization, hidden HTML/CSS/Markdown comment extraction, and explicit rules for prompt leakage, secret exfiltration, tool hijacking, destructive actions, and covert deception.',
+        'Threat Engine & Kill-Chain Upgrade: Fixed recursive decoder branching, charCode range validation, CRLF fenced-block extraction, covert-channel threat scanning, defense-tampering detection, and Prompt-Injection-to-Execution kill-chain correlation (THR-CHAIN-INJ-EXEC).',
+        'Multi-Engine Bug Fixes & Security Hardening: Fixed intrinsic/online sentence extraction, shingle span merging, MinHash unsigned math, footprint 10-11w NaN guards and template rewrites, watermark Bonferroni/case-matching/offset bugs, Cyrillic guillemet false positives, XSS escaping in HTML report exports, and kill-chain report export schemas.',
+      ],
+    },
+    {
       version: 'v3.0.0',
       date: '2026-10',
       title: 'Visual Forensic Dashboard, AI Fingerprint Removal, Plagiarism Suite & Local AI Hub',
@@ -753,6 +764,17 @@ const ES_HELP: LocalizedHelpContent = {
   ],
   changelog: [
     {
+      version: 'v3.1.0',
+      date: '2026-12',
+      title: 'Refuerzo de Detección de Inyecciones y Amenazas + Correcciones Multi-Motor',
+      highlights: [
+        'Detección de Canales Encubiertos y Ofuscación: Soporte para Sneaky Bits (U+2062/U+2064), flujos intercalados de etiquetas Unicode y ancho cero, selectores de variación (Paul Butler, directo y nibbles), escapes ANSI, rellenos Hangul, aislamientos Bidi y cargas Base64/Hex/entidades HTML/ROT13/invertidas.',
+        'Defensa contra Instrucciones Dañinas para LLM: Plegado NFKC/homóglifos, normalización de letras espaciadas y leetspeak, extracción de comentarios ocultos HTML/CSS/Markdown y reglas explícitas para fuga de prompts, exfiltración de claves, secuestro de herramientas y manipulación encubierta.',
+        'Motor de Amenazas y Cadena de Ataque: Corrección de decodificación recursiva y charCode, soporte de bloques CRLF, escaneo de amenazas en canales ocultos, detección de desactivación de defensas y nueva cadena THR-CHAIN-INJ-EXEC.',
+        'Correcciones Generales y Seguridad: Reparación de extracción de frases en plagio intrínseco/en línea, fusión de spans de shingles, MinHash sin signo, métricas de huella en textos cortos, emparejamiento de mayúsculas en marcas de agua, falsos positivos en comillas cirílicas y escape XSS en reportes HTML.',
+      ],
+    },
+    {
       version: 'v3.0.0',
       date: '2026-10',
       title: 'Panel Forense Visual, Eliminación de Huellas IA, Suite de Plagio y Centro de IA Local',
@@ -1168,6 +1190,17 @@ const FR_HELP: LocalizedHelpContent = {
   ],
   changelog: [
     {
+      version: 'v3.1.0',
+      date: '2026-12',
+      title: 'Renforcement Détection d’Injections & Menaces + Correctifs Multi-Moteurs',
+      highlights: [
+        'Détection de Canaux Cachés et Obfuscation : Support de Sneaky Bits (U+2062/U+2064), flux entrelacés de balises Unicode et largeur nulle, sélecteurs de variation (Paul Butler, direct et nibbles), séquences ANSI, remplisseurs Hangul, isolats Bidi et charges Base64/Hex/entités HTML/ROT13/inversées.',
+        'Défense contre Instructions LLM Malveillantes : Pliage NFKC/homoglyphes, normalisation des lettres espacées et leetspeak, extraction de commentaires cachés HTML/CSS/Markdown et règles explicites pour fuite de prompt, exfiltration de secrets, détournement d’outils et manipulation dissimulée.',
+        'Moteur de Menaces & Kill-Chain : Correction du décodage récursif et de charCode, prise en charge des blocs CRLF, analyse des menaces sur canaux cachés, détection de neutralisation de sécurité et nouvelle chaîne THR-CHAIN-INJ-EXEC.',
+        'Correctifs Généraux & Sécurité : Réparation de l’extraction de phrases en plagiat intrinsèque/en ligne, fusion des segments de shingles, MinHash non signé, stabilité sur textes courts, casse des filigranes, faux positifs sur guillemets cyrilliques et échappement XSS dans les rapports HTML.',
+      ],
+    },
+    {
       version: 'v3.0.0',
       date: '2026-10',
       title: 'Tableau de Bord Visuel, Suppression d’Empreintes IA, Suite de Plagiat et Hub d’IA Locale',
@@ -1580,6 +1613,17 @@ const PT_BR_HELP: LocalizedHelpContent = {
   ],
   changelog: [
     {
+      version: 'v3.1.0',
+      date: '2026-12',
+      title: 'Reforço de Detecção de Injeções e Ameaças + Correções Multi-Motor',
+      highlights: [
+        'Detecção de Canais Ocultos e Ofuscação: Suporte a Sneaky Bits (U+2062/U+2064), fluxos intercalados de tags Unicode e largura zero, seletores de variação (Paul Butler, direto e nibbles), sequências ANSI, preenchedores Hangul, isolamentos Bidi e payloads Base64/Hex/entidades HTML/ROT13/invertidos.',
+        'Defesa contra Diretivas Nocivas para LLM: Dobramento NFKC/homógrafos, normalização de letras espaçadas e leetspeak, extração de comentários ocultos HTML/CSS/Markdown e regras explícitas para vazamento de prompt, exfiltração de credenciais, sequestro de ferramentas e manipulação oculta.',
+        'Motor de Ameaças e Kill-Chain: Correção da decodificação recursiva e charCode, suporte a blocos CRLF, varredura de ameaças em canais ocultos, detecção de desativação de defesas e nova cadeia THR-CHAIN-INJ-EXEC.',
+        'Correções Gerais e Segurança: Correção da extração de sentenças em plágio intrínseco/online, fusão de spans de shingles, MinHash sem sinal, guarda contra NaN em textos curtos, correspondência de caixa em marcas d’água, falsos positivos em aspas cirílicas e escape XSS em relatórios HTML.',
+      ],
+    },
+    {
       version: 'v3.0.0',
       date: '2026-10',
       title: 'Painel Forense Visual, Remoção de Pegadas de IA, Suíte de Plágio e Central de IA Local',
@@ -1991,6 +2035,17 @@ const IT_HELP: LocalizedHelpContent = {
     },
   ],
   changelog: [
+    {
+      version: 'v3.1.0',
+      date: '2026-12',
+      title: 'Rafforzamento Rilevamento Iniezioni e Minacce + Correzioni Multi-Motore',
+      highlights: [
+        'Rilevamento Canali Nascosti e Offuscamento: Supporto per Sneaky Bits (U+2062/U+2064), flussi interlacciati di tag Unicode e larghezza zero, selettori di variazione (Paul Butler, diretto e nibble), sequenze ANSI, filler Hangul, isolati Bidi e payload Base64/Hex/entità HTML/ROT13/invertiti.',
+        'Difesa contro Istruzioni Dannose per LLM: Normalizzazione NFKC/omoglifi, lettere spaziate e leetspeak, estrazione di commenti nascosti HTML/CSS/Markdown e regole esplicite per fuga di prompt, esfiltrazione di segreti, dirottamento strumenti e manipolazione occulta.',
+        'Motore Minacce e Kill-Chain: Correzione decodifica ricorsiva e charCode, supporto blocchi CRLF, scansione minacce su canali nascosti, rilevamento disattivazione difese e nuova catena THR-CHAIN-INJ-EXEC.',
+        'Correzioni Generali e Sicurezza: Riparazione estrazione frasi in plagio intrinseco/online, fusione span shingles, MinHash senza segno, stabilità su testi brevi, coerenza maiuscole nei watermark, falsi positivi su virgolette cirilliche ed escape XSS nei report HTML.',
+      ],
+    },
     {
       version: 'v3.0.0',
       date: '2026-10',

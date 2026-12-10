@@ -1,6 +1,6 @@
 /**
  * Mode 3: Zero-Reference Intrinsic Self-Plagiarism & Style-Shift "Patchwriting" Detector
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 
@@ -79,8 +79,8 @@ export function extractParagraphs(text: string): ParagraphBlock[] {
           .split(/[^\p{L}\p{N}]+/gu)
           .filter(w => w.length > 0);
 
-        const sentences = trimmed
-          .split(/[^.!?\r\n]+(?:[.!?]+|\r?\n|$)/g)
+        const sentences = (trimmed
+          .match(/[^.!?\r\n]+(?:[.!?]+|\r?\n|$)/g) ?? [])
           .map(s => s.trim())
           .filter(s => s.length > 0);
 

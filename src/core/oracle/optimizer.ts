@@ -218,6 +218,9 @@ export function generateSentenceSplits(text: string, limit: number): EditCandida
   const sentences = text.split(/(?<=[.!?])\s+/);
   let cursor = 0;
   for (const s of sentences) {
+    const pos = text.indexOf(s, cursor);
+    if (pos === -1) continue;
+    cursor = pos + s.length;
     const words = s.trim().split(/\s+/);
     if (words.length > 18 && out.length < limit) {
       // Split near midpoint at a seam.
@@ -227,9 +230,9 @@ export function generateSentenceSplits(text: string, limit: number): EditCandida
       let best: { pos: number; len: number } | null = null;
       let m: RegExpExecArray | null;
       while ((m = seam.exec(s)) !== null) {
-        const pos = m.index;
-        if (Math.abs(pos - mid) < (best ? Math.abs(best.pos - mid) : Infinity)) {
-          best = { pos, len: m[0].length };
+        const idx = m.index;
+        if (Math.abs(idx - mid) < (best ? Math.abs(best.pos - mid) : Infinity)) {
+          best = { pos: idx, len: m[0].length };
         }
       }
       if (best && best.pos > 20) {
@@ -237,10 +240,9 @@ export function generateSentenceSplits(text: string, limit: number): EditCandida
         let tail = s.slice(best.pos + best.len).trim();
         tail = tail.charAt(0).toUpperCase() + tail.slice(1);
         const rebuilt = head.replace(/[.!?]*$/, '') + '. ' + tail;
-        out.push({ kind: 'sentence-split', position: cursor, original: s, replacement: rebuilt });
+        out.push({ kind: 'sentence-split', position: pos, original: s, replacement: rebuilt });
       }
     }
-    cursor += s.length + 1;
   }
   return out;
 }

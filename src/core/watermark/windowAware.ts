@@ -84,15 +84,16 @@ export function valueWindowAwareEdits(
     // Tokens j in (i, i+w] have i inside their context window.
     const affectedUpTo = Math.min(rawTokens.length - 1, i + windowSize);
 
+    let bestCand: Candidate | null = null;
     for (const alt of alts.slice(0, 4)) {
       let replacement = alt.text;
       if (/^[A-Z]/.test(originalText)) {
         replacement = replacement.charAt(0).toUpperCase() + replacement.slice(1);
       }
 
-      // Simulate the substitution across the affected span.
+      // Simulate the substitution across the affected span (exact token casing matches detectWatermark).
       const simulated = [...texts];
-      simulated[i] = replacement.toLowerCase();
+      simulated[i] = replacement;
       let greenDelta = 0;
       let flipped = 0;
 
@@ -109,17 +110,19 @@ export function valueWindowAwareEdits(
       const deltaZ =
         zOf(baseGreen.filter(Boolean).length + greenDelta, scoredN, gamma) - beforeZ;
 
-      candidates.push({
-        index: i,
-        tokenIndex: rawTokens[i].id,
-        position: rawTokens[i].offset,
-        original: originalText,
-        replacement,
-        deltaZ,
-        flippedEvaluations: flipped,
-      });
-      break; // best alternative per token (alts are quality-ranked)
+      if (!bestCand || deltaZ < bestCand.deltaZ || (deltaZ === bestCand.deltaZ && flipped > bestCand.flippedEvaluations)) {
+        bestCand = {
+          index: i,
+          tokenIndex: rawTokens[i].id,
+          position: rawTokens[i].offset,
+          original: originalText,
+          replacement,
+          deltaZ,
+          flippedEvaluations: flipped,
+        };
+      }
     }
+    if (bestCand) candidates.push(bestCand);
   }
 
   candidates.sort((a, b) => a.deltaZ - b.deltaZ || b.flippedEvaluations - a.flippedEvaluations);

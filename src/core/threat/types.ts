@@ -1,11 +1,14 @@
 import type { RiskSeverity } from '../shared/severity';
+import type { DecodedPayload, InjectionFinding } from '../injection/types';
 
 /** How a span was found — the extraction method, not the danger category. */
 export type ThreatVector =
   | 'fenced-code-block'
   | 'inline-code-span'
   | 'bare-command-line'
-  | 'encoded-blob';
+  | 'encoded-blob'
+  | 'hidden-channel'
+  | 'harmful-directive';
 
 export type ThreatSignatureCategory =
   | 'destructive-filesystem'
@@ -13,14 +16,13 @@ export type ThreatSignatureCategory =
   | 'credential-harvesting'
   | 'process-persistence'
   | 'obfuscation-idiom'
-  | 'markdown-url-exfil';
+  | 'markdown-url-exfil'
+  | 'defense-evasion'
+  | 'llm-harmful-instruction';
 
 /**
  * The core deliverable of this module: a real, forensic-grade explanation of
  * what a piece of code/command would do — not a one-line classifier verdict.
- * Shared by static signatures (always available, offline) and the LLM
- * capability-review pass (online, for payloads the static library doesn't
- * recognize) so the UI and report layers render one shape regardless of source.
  */
 export interface ThreatExplanation {
   /** Plain-language category, e.g. "Destructive filesystem operation". */
@@ -35,7 +37,7 @@ export interface ThreatExplanation {
   context?: string;
   /** What the user should do in response. */
   mitigation: string;
-  /** Ids into the Help Glossary (§8.2 of the plan) — e.g. ["reverse-shell", "c2"]. */
+  /** Ids into the Help Glossary — e.g. ["reverse-shell", "c2"]. */
   relatedGlossaryTerms: string[];
   source: 'static-signature' | 'llm-capability-review';
   confidence: 'high' | 'medium' | 'low';
@@ -51,7 +53,15 @@ export type EncodingScheme =
   | 'charcode'
   | 'escape-hex'
   | 'concat-ladder'
-  | 'ps-backtick';
+  | 'ps-backtick'
+  | 'html-entity'
+  | 'reversed'
+  | 'unicode-tags'
+  | 'zero-width-stego'
+  | 'variation-selector-stego'
+  | 'sneaky-bits-stego'
+  | 'hidden-markup'
+  | 'homoglyph-fold';
 
 export interface DecodeHop {
   encoding: EncodingScheme;
@@ -72,17 +82,15 @@ export interface ThreatFinding {
   /**
    * Optional deep-dive from the online AI capability-review pass, attached to a
    * static-signature finding to explain that specific detected payload's
-   * mechanism in detail (the offline `explanation` describes the rule/category;
-   * this describes THIS payload). Present only when capability review ran and
-   * the model returned a usable structured response.
+   * mechanism in detail.
    */
   llmExplanation?: ThreatExplanation;
-  /** Set when capability review was attempted for this finding but the model declined / was inconclusive — surfaced honestly, never hidden. */
+  /** Set when capability review was attempted for this finding but the model declined / was inconclusive. */
   llmReviewInconclusive?: string;
 }
 
 export interface ThreatAnalysisResult {
-  riskScore: number; // 0 to 100, same scale as InjectionAnalysisResult for UI consistency
+  riskScore: number; // 0 to 100
   severity: RiskSeverity;
   findings: ThreatFinding[];
   spansExtracted: number;
@@ -96,4 +104,6 @@ export interface ThreatAnalysisResult {
 export interface ThreatAnalysisOptions {
   runCapabilityReview?: boolean;
   llmConfig?: import('../llm/types').LLMConfig;
+  injectionFindings?: InjectionFinding[];
+  decodedPayloads?: DecodedPayload[];
 }

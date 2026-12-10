@@ -1,6 +1,6 @@
 /**
  * Executive Integrity & Forensic Report Exporter
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 
@@ -70,7 +70,7 @@ export async function buildReport(params: ReportInput): Promise<AnalysisReport> 
   })) ?? [];
 
   return {
-    version: APP_VERSION || '3.0.0',
+    version: APP_VERSION || '3.1.0',
     application: APP_APPLICATION_LABEL,
     author: APP_AUTHOR,
     copyright: APP_COPYRIGHT,
@@ -153,12 +153,12 @@ export async function buildReport(params: ReportInput): Promise<AnalysisReport> 
     killChain: params.killChain ?? ((params.threatResult as any)?.killChains ? {
       chainsDetected: (params.threatResult as any).killChains.length,
       chains: (params.threatResult as any).killChains.map((c: any) => ({
-        id: c.id,
-        title: c.title,
-        severity: c.severity,
-        stages: c.stages,
-        riskScore: c.riskScore,
-        description: c.description,
+        id: c.id ?? 'KILL-CHAIN',
+        title: c.title ?? c.vectorName ?? 'Compound Security Kill-Chain',
+        severity: c.severity ?? 'CRITICAL',
+        stages: Array.isArray(c.stages) ? c.stages : (Array.isArray(c.targets) ? c.targets : []),
+        riskScore: typeof c.riskScore === 'number' ? c.riskScore : 90,
+        description: c.description ?? c.mechanism ?? c.whatItDoes ?? '',
       })),
     } : null),
     attackBriefings: params.attackBriefings ?? null,
@@ -318,7 +318,7 @@ export function exportCSV(report: AnalysisReport | IntegrityReport): string {
     v3Report.killChain.chains.forEach((kc, i) => {
       rows.push(
         [`Kill-Chain ${i + 1} — Title`, `${kc.title} [${kc.severity}] (Score: ${kc.riskScore})`],
-        [`Kill-Chain ${i + 1} — Stages`, kc.stages.join(' -> ')],
+        [`Kill-Chain ${i + 1} — Stages`, (kc.stages ?? []).join(' -> ')],
         [`Kill-Chain ${i + 1} — Description`, kc.description],
       );
     });
@@ -353,6 +353,15 @@ export function exportCSV(report: AnalysisReport | IntegrityReport): string {
 }
 export const exportAsCsv = exportCSV;
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function exportHtml(report: AnalysisReport | IntegrityReport): string {
   const v3 = report as AnalysisReport;
   let logoHref = '';
@@ -366,8 +375,8 @@ export function exportHtml(report: AnalysisReport | IntegrityReport): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="generator" content="${report.application}">
-<title>${report.application} — Forensic Text Integrity Report</title>
+<meta name="generator" content="${escapeHtml(report.application)}">
+<title>${escapeHtml(report.application)} — Forensic Text Integrity Report</title>
 <style>
   @page { margin: 20mm 15mm; size: A4; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height: 1.5; color: #1e293b; margin: 0; padding: 24px; background: #fff; }
@@ -401,60 +410,60 @@ export function exportHtml(report: AnalysisReport | IntegrityReport): string {
 <body>
 <div class="header">
   <div>
-    <h1 class="title">${report.application}</h1>
-    <p class="subtitle">Document Forensic Integrity, AI Safety & Originality Executive Report</p>
-    <p class="subtitle" style="margin-top: 4px;">Generated: ${report.timestamp} · Engine Version: ${report.version}</p>
+    <h1 class="title">${escapeHtml(report.application)}</h1>
+    <p class="subtitle">Document Forensic Integrity, AI Safety &amp; Originality Executive Report</p>
+    <p class="subtitle" style="margin-top: 4px;">Generated: ${escapeHtml(report.timestamp)} · Engine Version: ${escapeHtml(report.version)}</p>
   </div>
-  ${logoHref ? `<div class="header-logo"><img src="${logoHref}" class="logo-img" alt="AI TextSense" /></div>` : ''}
+  ${logoHref ? `<div class="header-logo"><img src="${escapeHtml(logoHref)}" class="logo-img" alt="AI TextSense" /></div>` : ''}
 </div>
 
 <div class="section">
-  <div class="section-title">Cryptographic Verification & Hashes</div>
+  <div class="section-title">Cryptographic Verification &amp; Hashes</div>
   <div class="grid">
     <div class="card">
       <div class="card-label">Original Document SHA-256</div>
-      <div class="card-value" style="font-family: monospace; font-size: 12px;">${report.hashes.originalSha256}</div>
+      <div class="card-value" style="font-family: monospace; font-size: 12px;">${escapeHtml(report.hashes.originalSha256)}</div>
     </div>
     <div class="card">
       <div class="card-label">Cleaned Document SHA-256</div>
-      <div class="card-value" style="font-family: monospace; font-size: 12px;">${report.hashes.cleanedSha256 ?? 'N/A (Unmodified)'}</div>
+      <div class="card-value" style="font-family: monospace; font-size: 12px;">${escapeHtml(report.hashes.cleanedSha256 ?? 'N/A (Unmodified)')}</div>
     </div>
     <div class="card">
-      <div class="card-label">Document Size & Words</div>
-      <div class="card-value">${report.textStats.words} words · ${report.textStats.originalChars} characters</div>
+      <div class="card-label">Document Size &amp; Words</div>
+      <div class="card-value">${escapeHtml(report.textStats.words)} words · ${escapeHtml(report.textStats.originalChars)} characters</div>
     </div>
   </div>
 </div>
 
 ${v3.plagiarism ? `
 <div class="section">
-  <div class="section-title">Originality & Plagiarism Analysis (4-Mode Engine)</div>
+  <div class="section-title">Originality &amp; Plagiarism Analysis (4-Mode Engine)</div>
   <div class="grid">
     <div class="card">
       <div class="card-label">Originality Score</div>
       <div class="card-value" style="color: ${v3.plagiarism.originalityScore >= 80 ? '#16a34a' : v3.plagiarism.originalityScore >= 50 ? '#d97706' : '#dc2626'};">
-        ${v3.plagiarism.originalityScore}%
+        ${escapeHtml(v3.plagiarism.originalityScore)}%
       </div>
     </div>
     <div class="card">
       <div class="card-label">Plagiarism Detected</div>
-      <div class="card-value">${v3.plagiarism.plagiarismScore}%</div>
+      <div class="card-value">${escapeHtml(v3.plagiarism.plagiarismScore)}%</div>
     </div>
     <div class="card">
       <div class="card-label">Highest Reference Match</div>
-      <div class="card-value">${v3.plagiarism.highestMatchSource ? `${v3.plagiarism.highestMatchSource} (${v3.plagiarism.highestMatchPercent}%)` : 'None'}</div>
+      <div class="card-value">${v3.plagiarism.highestMatchSource ? `${escapeHtml(v3.plagiarism.highestMatchSource)} (${escapeHtml(v3.plagiarism.highestMatchPercent)}%)` : 'None'}</div>
     </div>
     <div class="card">
       <div class="card-label">Semantic Paraphrases</div>
-      <div class="card-value">${v3.plagiarism.paraphraseCount}</div>
+      <div class="card-value">${escapeHtml(v3.plagiarism.paraphraseCount)}</div>
     </div>
     <div class="card">
       <div class="card-label">Style-Shift Patchwriting</div>
-      <div class="card-value">${v3.plagiarism.styleShiftCount}</div>
+      <div class="card-value">${escapeHtml(v3.plagiarism.styleShiftCount)}</div>
     </div>
     <div class="card">
       <div class="card-label">Orphan Citations</div>
-      <div class="card-value">${v3.plagiarism.orphanCitationCount}</div>
+      <div class="card-value">${escapeHtml(v3.plagiarism.orphanCitationCount)}</div>
     </div>
   </div>
 </div>
@@ -474,30 +483,39 @@ ${v3.footprintScrubReport ? `
     </div>
     <div class="card">
       <div class="card-label">LLM Buzzwords Removed</div>
-      <div class="card-value">${v3.footprintScrubReport.llmWordsRemoved}</div>
+      <div class="card-value">${escapeHtml(v3.footprintScrubReport.llmWordsRemoved)}</div>
     </div>
     <div class="card">
       <div class="card-label">Hedging Phrases Neutralized</div>
-      <div class="card-value">${v3.footprintScrubReport.hedgingRemoved}</div>
+      <div class="card-value">${escapeHtml(v3.footprintScrubReport.hedgingRemoved)}</div>
     </div>
     <div class="card">
       <div class="card-label">Typographic Tells Scrubbed</div>
-      <div class="card-value">${v3.footprintScrubReport.typographicFixed}</div>
+      <div class="card-value">${escapeHtml(v3.footprintScrubReport.typographicFixed)}</div>
     </div>
   </div>
 </div>
 ` : ''}
 
+${report.injectionResult ? `
+<div class="section">
+  <div class="section-title">Prompt Injection &amp; Covert Channels</div>
+  <p><strong>Injection Severity:</strong> <span class="badge ${report.injectionResult.severity === 'CRITICAL' || report.injectionResult.severity === 'HIGH' ? 'badge-danger' : report.injectionResult.severity === 'CLEAN' ? 'badge-success' : 'badge-warning'}">${escapeHtml(report.injectionResult.severity)}</span> (Score ${escapeHtml(report.injectionResult.riskScore)}/100)</p>
+  <p>Decoded Payloads: ${escapeHtml(report.injectionResult.decodedPayloadCount)} · Findings: ${escapeHtml(report.injectionResult.findingsCount)} · Hidden Tokens: ${escapeHtml(report.injectionResult.hiddenTokensCount)}</p>
+  ${report.injectionResult.topFindings.map(t => `<div class="finding-item"><div class="finding-title">${escapeHtml(t)}</div></div>`).join('')}
+</div>
+` : ''}
+
 ${report.threatResult ? `
 <div class="section">
-  <div class="section-title">Payload & Threat Defense Analysis</div>
-  <p><strong>Threat Severity:</strong> <span class="badge ${report.threatResult.severity === 'CRITICAL' ? 'badge-danger' : 'badge-warning'}">${report.threatResult.severity}</span> (Score ${report.threatResult.riskScore}/100)</p>
+  <div class="section-title">Payload &amp; Threat Defense Analysis</div>
+  <p><strong>Threat Severity:</strong> <span class="badge ${report.threatResult.severity === 'CRITICAL' ? 'badge-danger' : 'badge-warning'}">${escapeHtml(report.threatResult.severity)}</span> (Score ${escapeHtml(report.threatResult.riskScore)}/100)</p>
   ${report.threatResult.findings.map(f => `
     <div class="finding-item">
-      <div class="finding-title">[${f.ruleId}] ${f.category} (${f.severity})</div>
-      <p style="margin: 4px 0;"><strong>Mechanism:</strong> ${f.mechanism}</p>
-      <p style="margin: 4px 0;"><strong>Consequence:</strong> ${f.consequence}</p>
-      <p style="margin: 4px 0;"><strong>Mitigation:</strong> ${f.mitigation}</p>
+      <div class="finding-title">[${escapeHtml(f.ruleId)}] ${escapeHtml(f.category)} (${escapeHtml(f.severity)})</div>
+      <p style="margin: 4px 0;"><strong>Mechanism:</strong> ${escapeHtml(f.mechanism)}</p>
+      <p style="margin: 4px 0;"><strong>Consequence:</strong> ${escapeHtml(f.consequence)}</p>
+      <p style="margin: 4px 0;"><strong>Mitigation:</strong> ${escapeHtml(f.mitigation)}</p>
     </div>
   `).join('')}
 </div>
@@ -508,16 +526,16 @@ ${v3.killChain ? `
   <div class="section-title">Security Kill-Chain Correlator</div>
   ${v3.killChain.chains.map(c => `
     <div class="finding-item" style="border-left-color: #7c3aed; background: #faf5ff;">
-      <div class="finding-title" style="color: #6b21a8;">${c.title} [${c.severity}] (Risk: ${c.riskScore}/100)</div>
-      <p style="margin: 4px 0;"><strong>Attack Stages:</strong> ${c.stages.join(' &rarr; ')}</p>
-      <p style="margin: 4px 0;">${c.description}</p>
+      <div class="finding-title" style="color: #6b21a8;">${escapeHtml(c.title)} [${escapeHtml(c.severity)}] (Risk: ${escapeHtml(c.riskScore)}/100)</div>
+      <p style="margin: 4px 0;"><strong>Attack Stages:</strong> ${(c.stages ?? []).map(escapeHtml).join(' &rarr; ')}</p>
+      <p style="margin: 4px 0;">${escapeHtml(c.description)}</p>
     </div>
   `).join('')}
 </div>
 ` : ''}
 
 <div class="footer">
-  ${report.application} · ${report.author} · ${report.copyright}<br>
+  ${escapeHtml(report.application)} · ${escapeHtml(report.author)} · ${escapeHtml(report.copyright)}<br>
   Proprietary Forensic Report. Verified against tamper and covert channel injection.
 </div>
 </body>
@@ -754,7 +772,7 @@ export async function exportPDF(report: AnalysisReport | IntegrityReport): Promi
       doc.setFont('helvetica', 'normal');
       y += 5;
       doc.setFontSize(8.5);
-      doc.text(`Stages: ${c.stages.join(' -> ')}`, 16, y);
+      doc.text(`Stages: ${(c.stages ?? []).join(' -> ')}`, 16, y);
       y += 4.5;
       const wrapped = doc.splitTextToSize(c.description, 180);
       for (const line of wrapped) {
@@ -895,7 +913,7 @@ export async function exportReportDOCX(report: AnalysisReport | IntegrityReport)
           new Paragraph({
             children: [
               new TextRun({ text: `${c.title} [${c.severity}] (Risk: ${c.riskScore}/100)\n`, bold: true }),
-              new TextRun({ text: `Stages: ${c.stages.join(' -> ')}\n` }),
+              new TextRun({ text: `Stages: ${(c.stages ?? []).join(' -> ')}\n` }),
               new TextRun({ text: `${c.description}\n` }),
             ],
           }),

@@ -8,7 +8,7 @@ import type { AIFingerprintScrubReport, SentenceFingerprintOverlay } from '../co
 import type { RewriteResult } from '../core/rewrite/types';
 import type { IntegrityReport } from '../core/report/types';
 import type { LLMConfig } from '../core/llm/types';
-import { DEFAULT_LLM_CONFIG } from '../core/llm/types';
+import { DEFAULT_LLM_CONFIG, isInstructLocalModel } from '../core/llm/types';
 import type { OptimizerResult } from '../core/oracle/optimizer';
 import type { PollutionResult } from '../core/spoof/pollution';
 import type { PoisonResult } from '../core/poison/tokenBoundary';
@@ -283,6 +283,7 @@ export const useStore = create<AppState>((set, get) => ({
     footprintRemoval: null,
     footprintScrubReport: null,
     sentenceHeatmap: [],
+    rewriteResult: null,
     plagiarismResult: null,
     report: null,
     optimizerResult: null,
@@ -426,7 +427,7 @@ export const useStore = create<AppState>((set, get) => ({
       footprintScrubReport,
     } = get();
 
-    if (!originalText || !originalText.trim()) return;
+    if (!originalText) return;
 
     set({
       isFullScanning: true,
@@ -439,17 +440,31 @@ export const useStore = create<AppState>((set, get) => ({
     });
 
     try {
+      const allowAI =
+        (llmConfig.enabled !== false) &&
+        ((appMode !== 'offline' && llmConfig.provider !== 'local') ||
+          (llmConfig.provider === 'local' && isInstructLocalModel(llmConfig.model)) ||
+          ((llmConfig.provider === 'ollama' || llmConfig.provider === 'uncensored-offline' || llmConfig.provider === 'lmstudio') &&
+            (llmConfig.endpoint.includes('localhost') || llmConfig.endpoint.includes('127.0.0.1'))));
+
       const sResult = scan(originalText, scanOptions);
-      const iResult = await analyzeInjection(originalText, { llmConfig });
-      const tResult = await analyzeThreat(originalText, {
-        runCapabilityReview: appMode !== 'offline',
+      const iResult = await analyzeInjection(originalText, {
         llmConfig,
+        runSemanticEval: allowAI,
+      });
+      const tResult = await analyzeThreat(originalText, {
+        runCapabilityReview: allowAI,
+        llmConfig,
+        injectionFindings: iResult.findings,
+        decodedPayloads: iResult.decodedPayloads,
       });
       const wResult = detectWatermark(originalText);
       const wSweep = sweepDetection(originalText);
       const fResult = analyzeFootprint(originalText);
       const heatmapOverlay = computeSentenceFingerprintHeatmap(originalText);
-      const pResult = await analyzePlagiarism(originalText, referenceDocuments);
+      const pResult = await analyzePlagiarism(originalText, referenceDocuments, {
+        offlineMode: appMode === 'offline',
+      });
 
       const scrubReportSection = footprintScrubReport ? {
         beforeScore: footprintScrubReport.beforeScore,
@@ -458,7 +473,11 @@ export const useStore = create<AppState>((set, get) => ({
         llmWordsRemoved: Math.max(0, (footprintScrubReport.breakdown?.llmWordsBefore ?? 0) - (footprintScrubReport.breakdown?.llmWordsAfter ?? 0)),
         hedgingRemoved: Math.max(0, (footprintScrubReport.breakdown?.hedgingBefore ?? 0) - (footprintScrubReport.breakdown?.hedgingAfter ?? 0)),
         templatesReplaced: Math.max(0, (footprintScrubReport.breakdown?.templatesBefore ?? 0) - (footprintScrubReport.breakdown?.templatesAfter ?? 0)),
-        typographicFixed: Math.max(0, (footprintScrubReport.breakdown?.typographicBefore ?? 0) - (footprintScrubReport.breakdown?.typographicAfter ?? 0)),
+        typographicFixed: (footprintScrubReport.transforms ?? []).filter(t =>
+          t.reason?.toLowerCase().includes('normalized') ||
+          t.reason?.toLowerCase().includes('bold-colon') ||
+          t.reason?.toLowerCase().includes('em-dash')
+        ).length,
       } : null;
 
       const fullReport = await buildReport({

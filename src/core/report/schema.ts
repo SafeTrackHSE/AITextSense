@@ -1,6 +1,6 @@
 /**
  * Executive Integrity & Forensic Report Schema
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 
@@ -25,8 +25,8 @@ import type {
   IntegrityReport,
 } from './types';
 
-export const REPORT_VERSION = '3.0.0';
-export const CURRENT_REPORT_VERSION = '3.0.0';
+export const REPORT_VERSION = '3.1.0';
+export const CURRENT_REPORT_VERSION = '3.1.0';
 
 export interface PlagiarismReportSection {
   originalityScore: number;
@@ -79,7 +79,7 @@ export interface AttackBriefing {
 }
 
 /**
- * Full v3.0.0 Analysis Report structure.
+ * Full v3.1.0 Analysis Report structure.
  * Inherits and maintains 100% backwards compatibility with IntegrityReport.
  */
 export interface AnalysisReport extends IntegrityReport {

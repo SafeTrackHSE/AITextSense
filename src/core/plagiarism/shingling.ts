@@ -1,6 +1,6 @@
 /**
  * Mode 1: 1-to-N Reference Document Shingling & Winnowing Fingerprinting
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 
@@ -149,7 +149,7 @@ export function computeMinHashSignature(hashes: number[] | Set<number>): number[
 
   for (const h of hashArray) {
     for (let i = 0; i < numHashes; i++) {
-      const val = (Math.imul(MINHASH_A[i], h) + MINHASH_B[i]) % PRIME_P >>> 0;
+      const val = ((Math.imul(MINHASH_A[i], h) >>> 0) + MINHASH_B[i]) % PRIME_P;
       if (val < signature[i]) {
         signature[i] = val;
       }
@@ -350,7 +350,7 @@ function mergeOverlappingSpans(spans: ShingleMatchSpan[]): ShingleMatchSpan[] {
 
   for (const span of sorted) {
     if (result.length === 0) {
-      result.push(span);
+      result.push({ ...span });
       continue;
     }
 
@@ -359,17 +359,19 @@ function mergeOverlappingSpans(spans: ShingleMatchSpan[]): ShingleMatchSpan[] {
       prev.referenceId === span.referenceId &&
       span.sourceStart <= prev.sourceEnd + 1
     ) {
-      // Overlap or contiguous: merge
-      prev.sourceEnd = Math.max(prev.sourceEnd, span.sourceEnd);
-      prev.referenceEnd = Math.max(prev.referenceEnd, span.referenceEnd);
-      prev.sourceText = span.sourceEnd > prev.sourceEnd
-        ? prev.sourceText + span.sourceText.slice(prev.sourceEnd - span.sourceStart)
-        : prev.sourceText;
-      prev.referenceText = span.referenceEnd > prev.referenceEnd
-        ? prev.referenceText + span.referenceText.slice(prev.referenceEnd - span.referenceStart)
-        : prev.referenceText;
+      // Overlap or contiguous: capture old ends BEFORE mutating prev
+      const oldSourceEnd = prev.sourceEnd;
+      const oldRefEnd = prev.referenceEnd;
+      if (span.sourceEnd > oldSourceEnd) {
+        prev.sourceText = prev.sourceText + span.sourceText.slice(Math.max(0, oldSourceEnd - span.sourceStart));
+        prev.sourceEnd = span.sourceEnd;
+      }
+      if (span.referenceEnd > oldRefEnd) {
+        prev.referenceText = prev.referenceText + span.referenceText.slice(Math.max(0, oldRefEnd - span.referenceStart));
+        prev.referenceEnd = span.referenceEnd;
+      }
     } else {
-      result.push(span);
+      result.push({ ...span });
     }
   }
 

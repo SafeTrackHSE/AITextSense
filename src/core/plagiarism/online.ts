@@ -1,6 +1,6 @@
 /**
  * Mode 4: Online Web & Academic Source Verification
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 
@@ -18,8 +18,8 @@ const COMMON_STOP_WORDS = new Set([
  * Extract candidate distinctive sentences and search phrases with high information density
  */
 export function extractDistinctivePhrases(text: string, maxPhrases = 5): string[] {
-  const sentences = text
-    .split(/[^.!?\r\n]+(?:[.!?]+|\r?\n|$)/g)
+  const sentences = (text
+    .match(/[^.!?\r\n]+(?:[.!?]+|\r?\n|$)/g) ?? [])
     .map(s => s.trim())
     .filter(s => s.length >= 40 && s.length <= 250);
 
@@ -79,7 +79,7 @@ export async function queryCrossRef(
     const resp = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'AITextSense/3.0.0 (Forensic Integrity Inspector; mailto:support@safetrack.internal)',
+        'User-Agent': 'AITextSense/3.1.0 (Forensic Integrity Inspector; mailto:support@safetrack.internal)',
       },
     });
 

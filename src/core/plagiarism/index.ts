@@ -1,6 +1,6 @@
 /**
  * 4-Mode Plagiarism & Originality Engine
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 

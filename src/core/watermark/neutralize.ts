@@ -85,6 +85,7 @@ export function neutralize(
 
   // Run at least once, then keep neutralizing while z is above threshold or max iterations.
   while ((iterations === 0 || currentZScore > 2.0) && iterations < MAX_ITERATIONS) {
+    const prev = result;
     let modified = result;
 
     if (opts.strategies.has('synonym')) {
@@ -122,7 +123,7 @@ export function neutralize(
     iterations++;
 
     // No change detected — stop early.
-    if (modified === text && iterations === 1) break;
+    if (modified === prev) break;
   }
 
   const afterResult = detectWatermark(result, {
@@ -185,24 +186,28 @@ function applySynonymsTargeted(
       ? rawTokens.slice(Math.max(0, rawIdx - windowSize), rawIdx).map(rt => rt.text)
       : [''];
 
+    // Match original casing before hashing so red-list check aligns with detectWatermark
+    const isTitle = /^[A-Z][a-z]/.test(wt.text);
+    const casedAlternatives = alternatives.map(alt => ({
+      ...alt,
+      text: isTitle && /^[a-z]/.test(alt.text)
+        ? alt.text.charAt(0).toUpperCase() + alt.text.slice(1)
+        : alt.text,
+    }));
+
     // Filter alternatives to those that land in the RED list.
-    let candidates = alternatives.filter(alt => {
-      const hash = computeTokenHash(alt.text.toLowerCase(), context, hashKey, windowSize);
+    let candidates = casedAlternatives.filter(alt => {
+      const hash = computeTokenHash(alt.text, context, hashKey, windowSize);
       return !isGreenList(hash, gamma);
     });
 
     if (candidates.length === 0) {
-      candidates = alternatives;
+      candidates = casedAlternatives;
     }
 
     const best = candidates[0];
     const adjustedOffset = wt.offset + offset;
-
-    // Preserve titlecase if original is capitalized
-    let replacement = best.text;
-    if (/^[A-Z][a-z]/.test(wt.text) && /^[a-z]/.test(replacement)) {
-      replacement = replacement.charAt(0).toUpperCase() + replacement.slice(1);
-    }
+    const replacement = best.text;
 
     const before = result.slice(0, adjustedOffset);
     const after = result.slice(adjustedOffset + wt.text.length);
@@ -242,6 +247,7 @@ function applyReorder(
 
     const scanRegex = new RegExp(rp.pattern.source, rp.pattern.flags);
     const matches = [...result.matchAll(scanRegex)];
+    let delta = 0;
     for (const match of matches) {
       if (swapCount >= maxSwaps) break;
       if (match.index === undefined) continue;
@@ -250,7 +256,9 @@ function applyReorder(
       const swapped = match[0].replace(freshRegex, rp.swap);
       if (swapped === match[0]) continue;
 
-      result = result.slice(0, match.index) + swapped + result.slice(match.index + match[0].length);
+      const at = match.index + delta;
+      result = result.slice(0, at) + swapped + result.slice(at + match[0].length);
+      delta += swapped.length - match[0].length;
 
       suggestions.push({
         tokenIndex: -1,

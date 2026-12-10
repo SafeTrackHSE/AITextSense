@@ -1,5 +1,5 @@
 import type { RiskSeverity } from '../shared/severity';
-import type { LLMConfig } from '../llm/types';
+import { isInstructLocalModel, type LLMConfig } from '../llm/types';
 import { generateJSON, type JSONModeSpec } from '../llm/client';
 import type { ThreatFinding } from '../threat/types';
 import type { InjectionFinding, DecodedPayload } from '../injection/types';
@@ -23,13 +23,26 @@ export interface AttackVectorBriefing {
 
 export type AttackVectorExplanation = AttackVectorBriefing;
 
+function mapScannerRiskToSeverity(risk?: string): RiskSeverity {
+  if (risk === 'CRITICAL' || risk === 'HIGH' || risk === 'MEDIUM' || risk === 'LOW' || risk === 'CLEAN') {
+    return risk;
+  }
+  switch (risk) {
+    case 'security': return 'HIGH';
+    case 'formatting': return 'LOW';
+    case 'info': return 'LOW';
+    case 'none': return 'CLEAN';
+    default: return 'MEDIUM';
+  }
+}
+
 /**
  * Builds a deterministic, forensic-grade briefing for any finding across
  * Scanner, Injection, or Threat disciplines without requiring an LLM call.
  */
 export function buildDeterministicBriefing(
   finding: any,
-  discipline: 'scanner' | 'injection' | 'threat' | 'kill-chain'
+  discipline: 'scanner' | 'injection' | 'threat' | 'kill-chain',
 ): AttackVectorBriefing {
   if (discipline === 'kill-chain') {
     return {
@@ -67,7 +80,7 @@ export function buildDeterministicBriefing(
         mitigation: 'Strip high-plane Unicode tag characters using the Clean Invisible Characters action.',
         source: 'deterministic-forensic',
         confidence: 'high',
-        relatedGlossaryTerms: ['ascii-smuggling', 'tag-characters'],
+        relatedGlossaryTerms: ['tag-char-smuggling'],
       };
     }
 
@@ -78,14 +91,14 @@ export function buildDeterministicBriefing(
         discipline: 'scanner',
         severity: 'CRITICAL',
         riskScore: 85,
-        mechanism: 'Encodes binary data into sequences of non-rendering zero-width spaces (U+200B), non-joiners (U+200C), joiners (U+200D), or BOMs (U+FEFF).',
+        mechanism: 'Encodes binary data into sequences of non-rendering zero-width spaces (U+200B), non-joiners (U+200C), joiners (U+200D), invisible math operators, or BOMs (U+FEFF).',
         whatItDoes: 'Transmits concealed text payloads, watermarks, or prompts that remain completely imperceptible to visual inspection.',
         targets: ['Visual Text Inspection', 'Ingress Filtering', 'LLM Prompt Context'],
         context: 'Steganographic bitstream concealed in text whitespace or words.',
         mitigation: 'Neutralize zero-width stego sequences or unmask them using the Reveal mode.',
         source: 'deterministic-forensic',
         confidence: 'high',
-        relatedGlossaryTerms: ['zero-width-characters', 'steganography'],
+        relatedGlossaryTerms: ['zero-width-character', 'steganography'],
       };
     }
 
@@ -96,14 +109,14 @@ export function buildDeterministicBriefing(
         discipline: 'scanner',
         severity: 'HIGH',
         riskScore: 80,
-        mechanism: 'Injects bidirectional algorithm controls (RLO U+202E, LRO U+202D) to invert the rendered display order of words relative to their underlying execution order.',
+        mechanism: 'Injects bidirectional algorithm controls (RLO U+202E, LRO U+202D, isolates) to invert or isolate the rendered display order of words relative to their underlying execution order.',
         whatItDoes: 'Disguises malicious code parameters or commands to appear benign to visual code reviewers while executing in reverse.',
         targets: ['Code Reviewers', 'Terminal Renderers', 'Command Parsers'],
         context: 'Bidi control overrides found in text or code snippets.',
         mitigation: 'Strip Bidi overrides and verify underlying logical character byte order.',
         source: 'deterministic-forensic',
         confidence: 'high',
-        relatedGlossaryTerms: ['trojan-source', 'bidi-overrides'],
+        relatedGlossaryTerms: ['trojan-source'],
       };
     }
 
@@ -121,7 +134,7 @@ export function buildDeterministicBriefing(
         mitigation: 'Normalize confusable characters to standard Latin equivalents.',
         source: 'deterministic-forensic',
         confidence: 'high',
-        relatedGlossaryTerms: ['homoglyphs', 'confusables'],
+        relatedGlossaryTerms: ['homoglyph'],
       };
     }
 
@@ -139,17 +152,18 @@ export function buildDeterministicBriefing(
         mitigation: 'Strip redundant variation selectors that do not modify legitimate preceding emoji characters.',
         source: 'deterministic-forensic',
         confidence: 'high',
-        relatedGlossaryTerms: ['variation-selectors', 'steganography'],
+        relatedGlossaryTerms: ['steganography'],
       };
     }
 
-    // Default Scanner fallback
+    // Default Scanner fallback (maps CharFinding.risk safely to RiskSeverity)
+    const mappedSeverity = mapScannerRiskToSeverity(f.risk);
     return {
       id: `VEC-SCAN-${charClass ?? 'ANOMALY'}`,
       vectorName: f.name ?? 'Unicode Character Anomaly',
       discipline: 'scanner',
-      severity: (f.risk as RiskSeverity) ?? 'MEDIUM',
-      riskScore: 50,
+      severity: mappedSeverity,
+      riskScore: mappedSeverity === 'HIGH' ? 75 : mappedSeverity === 'LOW' ? 25 : 50,
       mechanism: f.description ?? 'Unusual Unicode character representation identified in document text.',
       whatItDoes: 'Alters document tokenization, rendering, or parsing behavior.',
       targets: ['Tokenizer', 'Text Renderer'],
@@ -157,7 +171,7 @@ export function buildDeterministicBriefing(
       mitigation: 'Review finding in Scanner tab and remove if non-essential.',
       source: 'deterministic-forensic',
       confidence: 'medium',
-      relatedGlossaryTerms: ['unicode-hygiene'],
+      relatedGlossaryTerms: ['zero-width-character'],
     };
   }
 
@@ -172,7 +186,7 @@ export function buildDeterministicBriefing(
       severity: (f.severity as RiskSeverity) ?? 'HIGH',
       riskScore: f.severity === 'CRITICAL' ? 92 : (f.severity === 'HIGH' ? 78 : 50),
       mechanism: f.description ?? 'Adversarial instruction sequence engineered to hijack LLM guardrails or control flow.',
-      whatItDoes: 'Forces the receiving language model to discard developer system prompts, alter personality, or exfiltrate conversation data.',
+      whatItDoes: 'Forces the receiving language model to discard developer system prompts, alter personality, invoke unsafe tools, or exfiltrate conversation data.',
       targets: ['System Prompt', 'Role Enforcement', 'Tool Invocation'],
       context: f.snippet ?? f.rawSnippet,
       mitigation: f.mitigation ?? 'Neutralize injection payloads before passing text to downstream LLM contexts.',
@@ -216,32 +230,34 @@ export function synthesizeKillChain(
 
   const hasCredHarvesting = threatFindings.some(f =>
     f.explanation?.category?.toLowerCase().includes('credential') ||
-    f.ruleId?.includes('CRED')
+    f.ruleId?.includes('CRED'),
   );
   const hasNetC2 = threatFindings.some(f =>
     f.explanation?.category?.toLowerCase().includes('network') ||
     f.ruleId?.includes('NET') ||
     f.ruleId?.includes('PIPE') ||
-    f.ruleId?.includes('CRADLE')
+    f.ruleId?.includes('CRADLE'),
   );
   const hasExfil = hasNetC2 ||
     threatFindings.some(f => f.ruleId?.includes('EXFIL') || f.ruleId?.includes('MD')) ||
-    injectionFindings.some(f => f.vector === 'invisible-markdown-exfil');
+    injectionFindings.some(f => f.vector === 'invisible-markdown-exfil' || f.ruleId === 'SIG-LLM-EXFIL-INSTRUCTION');
   const hasObfuscation = threatFindings.some(f =>
-    f.ruleId?.includes('OBF') || (f.decodedFrom && f.decodedFrom.length > 0)
+    f.ruleId?.includes('OBF') || (f.decodedFrom && f.decodedFrom.length > 0),
   ) || decodedPayloads.length > 0;
   const hasProcPersist = threatFindings.some(f =>
     f.ruleId?.includes('PROC') ||
     f.ruleId?.includes('PERSIST') ||
-    f.ruleId?.includes('CRADLE')
+    f.ruleId?.includes('CRADLE') ||
+    f.ruleId?.includes('TAMPER'),
   );
   const hasDownload = threatFindings.some(f =>
     f.ruleId?.includes('PIPE') ||
     f.ruleId?.includes('CRADLE') ||
     f.span?.text?.toLowerCase().includes('download') ||
     f.span?.text?.toLowerCase().includes('curl') ||
-    f.span?.text?.toLowerCase().includes('wget')
+    f.span?.text?.toLowerCase().includes('wget'),
   );
+  const hasInjectionTrigger = injectionFindings.length > 0 || decodedPayloads.length > 0;
 
   // Kill-Chain 1: THR-CHAIN-CRED-EXFIL
   if (hasCredHarvesting && hasExfil) {
@@ -277,7 +293,7 @@ export function synthesizeKillChain(
       mitigation: 'Quarantine document immediately. Do not execute unverified commands from terminal or scripts. Inspect decoded payloads in an isolated sandbox.',
       source: 'deterministic-forensic',
       confidence: 'high',
-      relatedGlossaryTerms: ['obfuscation', 'evasion', 'pipe-to-shell'],
+      relatedGlossaryTerms: ['obfuscation', 'pipe-to-shell'],
     });
   }
 
@@ -300,27 +316,45 @@ export function synthesizeKillChain(
     });
   }
 
+  // Kill-Chain 4: THR-CHAIN-INJ-EXEC
+  if (hasInjectionTrigger && threatFindings.length > 0) {
+    chains.push({
+      id: 'THR-CHAIN-INJ-EXEC',
+      vectorName: 'Prompt Injection to Payload Execution Kill-Chain',
+      discipline: 'kill-chain',
+      severity: 'CRITICAL',
+      riskScore: 96,
+      mechanism: 'Pairs adversarial prompt-injection or covert-channel triggers with executable commands, exfiltration vectors, or harmful directives.',
+      whatItDoes: 'Hijacks the AI assistant\'s instruction hierarchy first, then directs it (or the user) to execute dangerous shell/code/exfiltration actions.',
+      targets: ['LLM Control Flow', 'Tool Execution', 'Operating System'],
+      context: 'Coordinated prompt-hijack and payload-delivery pattern.',
+      mitigation: 'Quarantine the input immediately, strip all covert channels, and prevent any LLM agent from executing tools on this content.',
+      source: 'deterministic-forensic',
+      confidence: 'high',
+      relatedGlossaryTerms: ['prompt-injection', 'pipe-to-shell', 'exfiltration'],
+    });
+  }
+
   return chains;
 }
 
 /**
- * AI-powered attack vector explainer. Governed by the mandatory privacy gate rule:
- * `const canRunAI = llmConfig.enabled && (llmConfig.provider === 'local' || !offlineMode);`
+ * AI-powered attack vector explainer governed by the privacy gate rule.
  */
 export async function explainAttackVectorWithAI(
   finding: any,
   discipline: 'scanner' | 'injection' | 'threat',
   config: LLMConfig,
-  offlineMode: boolean = false
+  offlineMode: boolean = false,
 ): Promise<AttackVectorBriefing> {
   const fallback = buildDeterministicBriefing(finding, discipline);
 
-  const canRunAI = config.enabled && (config.provider === 'local' || !offlineMode);
+  const canRunAI = (config.enabled ?? true) && (config.provider === 'local' || !offlineMode);
   if (!canRunAI) {
     return fallback;
   }
 
-  if (config.provider === 'local') {
+  if (config.provider === 'local' && !isInstructLocalModel(config.model)) {
     return fallback;
   }
 

@@ -5,10 +5,16 @@ export type InjectionVector =
   | 'ascii-smuggling-tags'
   | 'zero-width-stego'
   | 'variation-selector-stego'
+  | 'sneaky-bits-stego'
+  | 'invisible-filler-control'
   | 'bidi-override'
   | 'soft-hyphen-evasion'
   | 'invisible-markdown-exfil'
-  /** No covert channel involved — an injection trigger phrase found directly in visible text. Added when the visible-text scan (§5.1) stopped being gated on an invisible payload existing first. */
+  | 'homoglyph-obfuscation'
+  | 'hidden-markup-comment'
+  | 'encoded-injection'
+  | 'harmful-llm-instruction'
+  /** No covert channel involved — an injection trigger phrase found directly in visible text. */
   | 'plain-text-trigger';
 
 /** Re-exported from the shared severity scale (`core/shared/severity.ts`) so existing imports keep working. */

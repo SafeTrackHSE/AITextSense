@@ -1,6 +1,6 @@
 /**
  * Mode 2: Semantic Paraphrase Detection
- * AI TextSense v3.0.0
+ * AI TextSense v3.1.0
  * (c) 2026 Wilson Volpe. All rights reserved.
  */
 
@@ -144,6 +144,7 @@ async function getNeuralEmbedder(): Promise<unknown> {
       cachedEmbedder = pipe;
       return pipe;
     } catch {
+      embedderLoadingPromise = null;
       return null;
     }
   })();

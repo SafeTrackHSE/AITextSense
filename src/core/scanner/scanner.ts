@@ -9,7 +9,7 @@ import {
   getGeneralCategory, getScript, CONFUSABLES,
 } from './char-classes';
 
-const STEGO_CHARS = new Set([0x200b, 0x200c, 0x200d, 0xfeff]);
+const STEGO_CHARS = new Set([0x200b, 0x200c, 0x200d, 0xfeff, 0x2060, 0x2062, 0x2064]);
 const BIDI_OPENERS: Record<number, 'embedding' | 'override' | 'isolate'> = {
   0x202a: 'embedding', 0x202b: 'embedding',
   0x202d: 'override', 0x202e: 'override',
@@ -98,11 +98,7 @@ export function scan(text: string, options: Partial<ScanOptions> = {}): ScanResu
       findings.push(makeFinding(char, cp, 'variation-selector', vsDef.risk,
         vsDef.safeToRemove, vsDef.name, vsDef.description,
         currentByteOffset, i, graphemeMap.get(i) ?? i, cpChars, i, currentUtf16Offset));
-    } else if (isCombiningMark(cp)) {
-      continue;
-    } else if (cp === 0x200d && isZwjInEmojiSequence(cpArray, i)) {
-      continue;
-    } else {
+    } else if (!isCombiningMark(cp) && !(cp === 0x200d && isZwjInEmojiSequence(cpArray, i))) {
       const classDef = CHAR_CLASS_MAP.get(cp);
       if (classDef && opts.enabledClasses.has(classDef.charClass)) {
         findings.push(makeFinding(char, cp, classDef.charClass, classDef.risk,
@@ -213,24 +209,33 @@ function decodeStegoRun(run: number[], startOffset: number, endOffset: number): 
   const bitMap: Record<number, string> = {
     0x200b: '00', 0x200c: '01', 0x200d: '10', 0xfeff: '11',
   };
-  const bits = run.map(cp => bitMap[cp] ?? '').join('');
+  const bits2 = run.map(cp => bitMap[cp] ?? '').join('');
+  const bits1 = run.map(cp => (cp === 0x200b ? '0' : cp === 0x200c ? '1' : '')).join('');
+  const bitsInv = run.map(cp => (cp === 0x200c ? '0' : cp === 0x200b ? '1' : '')).join('');
+  const bitsSneaky = run.map(cp => (cp === 0x2062 ? '0' : cp === 0x2064 ? '1' : '')).join('');
 
-  let decoded: string | null = decodeBitsToAscii(bits);
+  let decoded: string | null = decodeBitsToAscii(bits2);
+  let usedBits = bits2;
 
   if (!decoded) {
-    const bits1 = run.map(cp => (cp === 0x200b ? '0' : cp === 0x200c ? '1' : '')).join('');
     decoded = decodeBitsToAscii(bits1);
+    if (decoded) usedBits = bits1;
   }
 
   if (!decoded) {
-    const bitsInv = run.map(cp => (cp === 0x200c ? '0' : cp === 0x200b ? '1' : '')).join('');
     decoded = decodeBitsToAscii(bitsInv);
+    if (decoded) usedBits = bitsInv;
+  }
+
+  if (!decoded && bitsSneaky.length >= 8) {
+    decoded = decodeBitsToAscii(bitsSneaky);
+    if (decoded) usedBits = bitsSneaky;
   }
 
   return {
     startOffset, endOffset,
     codePoints: [...run],
-    decodedBits: bits,
+    decodedBits: usedBits || bits1 || bitsSneaky,
     decodedText: decoded,
   };
 }

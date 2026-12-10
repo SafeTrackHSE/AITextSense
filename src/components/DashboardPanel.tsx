@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { useT } from '../i18n';
 import horizontalLogo from '../assets/AITextSense_Horizontal.png';
+import { APP_VERSION } from '../version';
 import { cleanup } from '../core/cleanup/cleanup';
 import { scan } from '../core/scanner/scanner';
 import { neutralizeInjections, analyzeInjection } from '../core/injection';
@@ -284,7 +285,7 @@ export default function DashboardPanel() {
                 className="h-8 w-auto object-contain brightness-95 dark:brightness-105"
               />
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-accent/15 text-accent border border-accent/30">
-                v3.0.0
+                v{APP_VERSION}
               </span>
             </div>
             <span className="hidden md:inline text-border dark:text-border-dark">|</span>

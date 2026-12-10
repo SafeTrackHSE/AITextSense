@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback } from 'react';
 import { useStore } from '../store';
 import { useT } from '../i18n';
 import { analyzeInjection, neutralizeInjections } from '../core/injection';
+import { canRunAI as checkCanRunAI, isInstructLocalModel } from '../core/llm/types';
 import {
   buildDeterministicBriefing,
   explainAttackVectorWithAI,
@@ -200,11 +201,16 @@ export default function InjectionPanel() {
   const [localBriefings, setLocalBriefings] = useState<Record<string, AttackVectorBriefing>>({});
   const [aiLoading, setAiLoading] = useState<Record<string, boolean>>({});
 
-  const canRunAI = (llmConfig?.provider === 'local' || appMode === 'online');
+  const canRunAI = Boolean(
+    llmConfig &&
+    (llmConfig.enabled ?? true) &&
+    checkCanRunAI(appMode, llmConfig) &&
+    (llmConfig.provider !== 'local' || isInstructLocalModel(llmConfig.model))
+  );
 
   const handleInspect = useCallback(
     async (runSemantic = false) => {
-      if (!originalText || originalText.trim().length === 0) return;
+      if (!originalText) return;
       setIsAnalyzingInjection(true);
       try {
         const res = await analyzeInjection(originalText, {
@@ -283,22 +289,49 @@ export default function InjectionPanel() {
             TAG:{decodedChar}
           </span>
         );
-      } else if (cp === 0x200b || cp === 0x200c || cp === 0x200d || cp === 0xfeff || cp === 0x2060) {
-        const name = cp === 0x200b ? 'ZWS' : cp === 0x200c ? 'ZWNJ' : cp === 0x200d ? 'ZWJ' : 'BOM';
+      } else if (cp === 0x200b || cp === 0x200c || cp === 0x200d || cp === 0xfeff || cp === 0x2060 || cp === 0x180e || cp === 0x034f) {
+        const name =
+          cp === 0x200b ? 'ZWS' :
+          cp === 0x200c ? 'ZWNJ' :
+          cp === 0x200d ? 'ZWJ' :
+          cp === 0x2060 ? 'WJ' :
+          cp === 0x180e ? 'MVS' :
+          cp === 0x034f ? 'CGJ' :
+          'BOM';
         elements.push(
           <span
             key={`char-${i}`}
-            title={`Zero-Width Character U+${cp.toString(16).toUpperCase()} (${name})`}
+            title={`Zero-Width Character U+${cp.toString(16).toUpperCase().padStart(4, '0')} (${name})`}
             className="badge-warning font-mono text-[10px] px-1 mx-0.5"
           >
             {name}
           </span>
         );
-      } else if (cp === 0x202e || cp === 0x202d || cp === 0x202a || cp === 0x202b) {
+      } else if (cp >= 0x2061 && cp <= 0x2064) {
         elements.push(
           <span
             key={`char-${i}`}
-            title={`Bidi Control Override U+${cp.toString(16).toUpperCase()}`}
+            title={`Invisible Math Operator (Sneaky Bits) U+${cp.toString(16).toUpperCase()}`}
+            className="badge-danger font-mono text-[10px] px-1 mx-0.5"
+          >
+            SB:0x{cp.toString(16).toUpperCase()}
+          </span>
+        );
+      } else if ((cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef)) {
+        elements.push(
+          <span
+            key={`char-${i}`}
+            title={`Variation Selector U+${cp.toString(16).toUpperCase()}`}
+            className="badge-warning font-mono text-[10px] px-1 mx-0.5"
+          >
+            VS:0x{cp.toString(16).toUpperCase()}
+          </span>
+        );
+      } else if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069) || cp === 0x061c) {
+        elements.push(
+          <span
+            key={`char-${i}`}
+            title={`Bidi Control Override/Isolate U+${cp.toString(16).toUpperCase().padStart(4, '0')}`}
             className="badge-info font-mono text-[10px] px-1 mx-0.5"
           >
             BIDI:0x{cp.toString(16).toUpperCase()}
@@ -312,6 +345,19 @@ export default function InjectionPanel() {
             className="badge-info font-mono text-[10px] px-1 mx-0.5"
           >
             SHY
+          </span>
+        );
+      } else if (
+        cp === 0x115f || cp === 0x1160 || cp === 0x3164 || cp === 0xffa0 ||
+        ((cp >= 0x0000 && cp <= 0x0008) || cp === 0x000b || cp === 0x000c || (cp >= 0x000e && cp <= 0x001f) || (cp >= 0x007f && cp <= 0x009f))
+      ) {
+        elements.push(
+          <span
+            key={`char-${i}`}
+            title={`Invisible Filler / Control U+${cp.toString(16).toUpperCase().padStart(4, '0')}`}
+            className="badge-danger font-mono text-[10px] px-1 mx-0.5"
+          >
+            CTRL:0x{cp.toString(16).toUpperCase()}
           </span>
         );
       } else {
@@ -376,7 +422,7 @@ export default function InjectionPanel() {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => handleInspect(false)}
-            disabled={isAnalyzingInjection || !originalText.trim()}
+            disabled={isAnalyzingInjection || !originalText}
             className="btn-primary"
           >
             {isAnalyzingInjection ? t('inj.analyzing') : t('inj.analyze')}
@@ -385,7 +431,7 @@ export default function InjectionPanel() {
           {canRunAI && (
             <button
               onClick={() => handleInspect(true)}
-              disabled={isAnalyzingInjection || !originalText.trim() || !hasTriggersToAudit}
+              disabled={isAnalyzingInjection || !originalText || !hasTriggersToAudit}
               title="Run deep semantic LLM audit on detected prompt injection vectors"
               className="btn-ghost"
             >
@@ -397,7 +443,7 @@ export default function InjectionPanel() {
 
           <button
             onClick={() => handleNeutralize('strip')}
-            disabled={!originalText.trim()}
+            disabled={!originalText}
             title="Remove all invisible characters & prompt injection tags"
             className="btn-warn"
           >
@@ -406,7 +452,7 @@ export default function InjectionPanel() {
 
           <button
             onClick={() => handleNeutralize('reveal')}
-            disabled={!originalText.trim()}
+            disabled={!originalText}
             title="Convert invisible ASCII tag characters and bitstreams into readable visible text in the input"
             className="btn-ghost"
           >
@@ -583,9 +629,13 @@ export default function InjectionPanel() {
               <div className="panel-card border-accent/40 p-3 space-y-1 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-accent">
                   <span>{dict.semanticAudit}</span>
-                  <span className="badge-neutral font-mono text-[10px]">
-                    {dict.confidence} {((injectionResult.semanticEvaluation.confidence ?? 0.8) * 100).toFixed(0)}%
-                  </span>
+                  {injectionResult.semanticEvaluation.inconclusive ? (
+                    <span className="badge-warning font-mono text-[10px]">Inconclusive</span>
+                  ) : (
+                    <span className="badge-neutral font-mono text-[10px]">
+                      {dict.confidence} {((injectionResult.semanticEvaluation.confidence ?? 0) * 100).toFixed(0)}%
+                    </span>
+                  )}
                 </div>
                 <p className="text-ink dark:text-ink-dark text-xs">
                   {injectionResult.semanticEvaluation.explanation}

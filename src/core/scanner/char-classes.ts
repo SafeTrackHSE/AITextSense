@@ -20,12 +20,17 @@ export const CHAR_CLASS_MAP: Map<number, CharClassDef> = new Map([
   // BOM
   [0xfeff, def('bom', 'formatting', true, 'BYTE ORDER MARK', 'BOM / zero-width no-break space — often injected by editors')],
 
-  // Zero-width characters
+  // Zero-width & invisible stego operators
   [0x200b, def('zero-width', 'security', true, 'ZERO WIDTH SPACE', 'Invisible space used for steganography or line-break hints')],
   [0x200c, def('zero-width', 'info', false, 'ZERO WIDTH NON-JOINER', 'Prevents ligature formation — meaningful in Persian, Indic scripts')],
   [0x200d, def('zero-width', 'info', false, 'ZERO WIDTH JOINER', 'Joins characters — essential for emoji sequences and Indic scripts')],
   [0x2060, def('zero-width', 'formatting', true, 'WORD JOINER', 'Prevents line break — usually non-semantic')],
+  [0x2061, def('zero-width', 'security', true, 'FUNCTION APPLICATION', 'Invisible mathematical operator — used in Sneaky Bits steganography')],
+  [0x2062, def('zero-width', 'security', true, 'INVISIBLE TIMES', 'Invisible mathematical operator — encodes 0-bits in Sneaky Bits steganography')],
+  [0x2063, def('zero-width', 'security', true, 'INVISIBLE SEPARATOR', 'Invisible mathematical operator — used in Sneaky Bits steganography')],
+  [0x2064, def('zero-width', 'security', true, 'INVISIBLE PLUS', 'Invisible mathematical operator — encodes 1-bits in Sneaky Bits steganography')],
   [0x180e, def('zero-width', 'formatting', true, 'MONGOLIAN VOWEL SEPARATOR', 'Rare formatting char, often misused')],
+  [0x034f, def('format-char', 'formatting', true, 'COMBINING GRAPHEME JOINER', 'Invisible joiner capable of splitting keywords without visual change')],
 
   // Soft hyphen
   [0x00ad, def('soft-hyphen', 'formatting', true, 'SOFT HYPHEN', 'Optional hyphenation point — invisible unless line-breaking')],
@@ -61,15 +66,33 @@ export const CHAR_CLASS_MAP: Map<number, CharClassDef> = new Map([
   [0x205f, def('whitespace-anomaly', 'formatting', true, 'MEDIUM MATHEMATICAL SPACE', 'Math typesetting space')],
   [0x3000, def('whitespace-anomaly', 'formatting', false, 'IDEOGRAPHIC SPACE', 'Full-width space — standard in CJK text')],
 
-  // Format characters
+  // Format characters & invisible fillers
   [0x2028, def('format-char', 'formatting', true, 'LINE SEPARATOR', 'Unicode line separator — rarely intentional in web text')],
   [0x2029, def('format-char', 'formatting', true, 'PARAGRAPH SEPARATOR', 'Unicode paragraph separator — rarely intentional in web text')],
   [0x061c, def('format-char', 'formatting', false, 'ARABIC LETTER MARK', 'Arabic text direction control')],
+  [0x115f, def('format-char', 'security', true, 'HANGUL CHOSEONG FILLER', 'Invisible filler character abused for filter bypass and blank spoofing')],
+  [0x1160, def('format-char', 'security', true, 'HANGUL JUNGSEONG FILLER', 'Invisible filler character abused for filter bypass and blank spoofing')],
+  [0x3164, def('format-char', 'security', true, 'HANGUL FILLER', 'Invisible filler character abused for filter bypass and blank spoofing')],
+  [0xffa0, def('format-char', 'security', true, 'HALFWIDTH HANGUL FILLER', 'Invisible filler character abused for filter bypass and blank spoofing')],
   [0xfff9, def('format-char', 'formatting', true, 'INTERLINEAR ANNOTATION ANCHOR', 'Annotation formatting')],
   [0xfffa, def('format-char', 'formatting', true, 'INTERLINEAR ANNOTATION SEPARATOR', 'Annotation formatting')],
   [0xfffb, def('format-char', 'formatting', true, 'INTERLINEAR ANNOTATION TERMINATOR', 'Annotation formatting')],
   [0xfffc, def('format-char', 'info', false, 'OBJECT REPLACEMENT CHARACTER', 'Placeholder for an embedded object')],
 ]);
+
+// Non-whitespace C0/C1 control characters
+for (let c = 0x0000; c <= 0x001f; c++) {
+  if (c === 0x0009 || c === 0x000a || c === 0x000d) continue;
+  CHAR_CLASS_MAP.set(c, def('format-char', 'security', true,
+    c === 0x001b ? 'ESCAPE (ANSI)' : `CONTROL U+${c.toString(16).toUpperCase().padStart(4, '0')}`,
+    'Non-printing control character — can drive ANSI terminal escapes or break parsers'));
+}
+CHAR_CLASS_MAP.set(0x007f, def('format-char', 'security', true, 'DELETE CONTROL', 'Non-printing DEL control character'));
+for (let c = 0x0080; c <= 0x009f; c++) {
+  CHAR_CLASS_MAP.set(c, def('format-char', 'security', true,
+    `C1 CONTROL U+${c.toString(16).toUpperCase().padStart(4, '0')}`,
+    'C1 control character — invisible in UI and dangerous in terminal/XML parsers'));
+}
 
 export function isVariationSelector(cp: number): boolean {
   return (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef);
@@ -156,7 +179,12 @@ export function getGeneralCategory(cp: number): string {
 
 const SCRIPT_RANGES: Array<[number, number, string]> = [
   [0x0000, 0x007f, 'Latin'],
-  [0x0080, 0x00ff, 'Latin'],
+  [0x0080, 0x00bf, 'Common'],
+  [0x00c0, 0x00d6, 'Latin'],
+  [0x00d7, 0x00d7, 'Common'],
+  [0x00d8, 0x00f6, 'Latin'],
+  [0x00f7, 0x00f7, 'Common'],
+  [0x00f8, 0x00ff, 'Latin'],
   [0x0100, 0x024f, 'Latin'],
   [0x0250, 0x02af, 'Latin'],
   [0x0300, 0x036f, 'Inherited'],

@@ -10,6 +10,8 @@ import {
   downloadBlob,
 } from '../core/report';
 import { exportReportAsDocx } from '../core/report/export';
+import { maxSeverity, type RiskSeverity } from '../core/shared/severity';
+import { APP_VERSION } from '../version';
 import logoHorizontal from '../assets/AITextSense_Horizontal.png';
 
 const I18N = {
@@ -441,12 +443,9 @@ export default function ReportPanel() {
     }
   };
 
-  const overallRisk =
-    threatResult?.severity ??
-    injectionResult?.severity ??
-    report?.threatResult?.severity ??
-    report?.injectionResult?.severity ??
-    'CLEAN';
+  const threatSev = (threatResult?.severity ?? report?.threatResult?.severity ?? 'CLEAN') as RiskSeverity;
+  const injSev = (injectionResult?.severity ?? report?.injectionResult?.severity ?? 'CLEAN') as RiskSeverity;
+  const overallRisk = maxSeverity(threatSev, injSev);
 
   const scanFindingsCount = report?.scanResult ? (report.scanResult.findings?.length ?? 0) : (scanResult?.findings?.length ?? 0);
   const scanStegoCount = report?.scanResult ? (report.scanResult.stegoPatterns?.length ?? 0) : (scanResult?.stegoPatterns?.length ?? 0);
@@ -474,7 +473,7 @@ export default function ReportPanel() {
 
   const originalSha256 = report?.hashes?.originalSha256 ? report.hashes.originalSha256.slice(0, 16) : '...';
   const originalCharsCount = report?.textStats?.originalChars ?? originalText.length;
-  const reportVersion = report?.version ?? '3.0.0';
+  const reportVersion = report?.version ?? APP_VERSION;
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-surface dark:bg-surface-dark text-ink dark:text-ink-dark">
